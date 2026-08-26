@@ -1,0 +1,6 @@
+.env
+BACKEND/.env
+__pycache__/
+*.pyc
+.vercel/
+.vscode/

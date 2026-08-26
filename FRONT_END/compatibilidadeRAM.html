@@ -1,0 +1,179 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Compatibilidade de Mem&oacute;ria RAM</title>
+
+  <link rel="icon" type="image/png" href="icon12.png">
+
+  <style>
+    body {
+      background: #0f172a;
+      color: white;
+      font-family: Arial, sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      padding: 36px 16px;
+    }
+
+    .container {
+      width: min(550px, 100%);
+      margin: 0 auto;
+      background: #1e293b;
+      padding: 20px;
+      border-radius: 15px;
+      box-shadow: 0 0 15px rgba(0, 0, 0, 0.4);
+    }
+
+    .page-shell {
+      width: min(550px, 100%);
+      margin: 0 auto;
+    }
+
+    h1 {
+      text-align: center;
+      color: #38bdf8;
+      margin-bottom: 24px;
+    }
+
+    .home-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      margin-bottom: 20px;
+      padding: 10px;
+      border-radius: 10px;
+      background: #334155;
+      color: white;
+      font-size: 15px;
+      text-decoration: none;
+      transition: background 0.2s ease;
+    }
+
+    .home-button:hover {
+      background: #475569;
+    }
+
+    .box {
+      margin: 15px 0;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 15px;
+    }
+
+    select,
+    button {
+      width: 100%;
+      padding: 10px;
+      border-radius: 10px;
+      border: none;
+      font-size: 15px;
+    }
+
+    select {
+      background: #334155;
+      color: white;
+    }
+
+    button {
+      background: #0ea5e9;
+      color: white;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+
+    button:hover {
+      background: #0284c7;
+    }
+
+    h2 {
+      margin: 24px 0 12px;
+      color: white;
+    }
+
+    .result-box {
+      background: #0ea5e9;
+      padding: 20px 15px;
+      border-radius: 10px;
+      text-align: center;
+      margin-top: 10px;
+      color: black;
+    }
+
+    #resultado {
+      display: block;
+      font-size: 22px;
+      font-weight: bold;
+      margin-bottom: 12px;
+    }
+
+    .verde {
+      color: #065f46;
+    }
+
+    .amarelo {
+      color: #78350f;
+    }
+
+    .vermelho {
+      color: #7f1d1d;
+    }
+
+    .detalhes {
+      margin-top: 16px;
+      background: #334155;
+      color: white;
+      padding: 14px;
+      border-radius: 10px;
+      display: none;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .toggle-btn {
+      margin-top: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <a class="home-button" href="index.html">Voltar para o inicio</a>
+    <div class="container">
+    <h1>Verificar compatibilidade de RAM</h1>
+    
+    <div class="box">
+      <label for="mbSelect">Placa-m&atilde;e:</label>
+      <select id="mbSelect">
+        <option value="">&mdash; selecione &mdash;</option>
+      </select>
+    </div>
+
+    <div class="box">
+      <label for="ramSelect">Mem&oacute;ria RAM:</label>
+      <select id="ramSelect">
+        <option value="">&mdash; selecione &mdash;</option>
+      </select>
+    </div>
+
+    <button type="button" onclick="verificar()">Verificar compatibilidade</button>
+
+    <h2>Resultado:</h2>
+
+    <div class="result-box">
+      <strong id="resultado">&mdash;</strong>
+      <p id="resultadoMensagem">Selecione uma placa-m&atilde;e e uma mem&oacute;ria RAM.</p>
+    </div>
+
+    <button type="button" class="toggle-btn" onclick="toggleDetalhes()">Ver/Ocultar detalhes t&eacute;cnicos</button>
+    <div id="detalhes" class="detalhes">Nenhum detalhe dispon&iacute;vel.</div>
+    </div>
+  </div>
+
+  <script defer src="RAM.js"></script>
+</body>
+</html>

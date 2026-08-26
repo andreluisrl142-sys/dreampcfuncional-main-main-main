@@ -1,0 +1,285 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simulador de Gargalo - CPU x GPU x RAM x SSD x ResoluÃ§Ã£o</title>
+  <link rel="icon" type="image/png" href="icon12.png">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#071024;
+      --card:#0f1b2a;
+      --accent:#25b0ff;
+      --accent-2:#3fb3ff;
+      --muted:#8aa3bf;
+      --text:#e6eef8;
+      --glass: rgba(255,255,255,0.03);
+      --neon: 0 8px 30px rgba(37,176,255,0.08), 0 0 18px rgba(37,176,255,0.08) inset;
+    }
+
+    *{
+      box-sizing:border-box;
+      font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial,sans-serif;
+    }
+
+    html,body{
+      height:100%;
+      margin:0;
+      background:
+        radial-gradient(1200px 600px at 10% 10%, rgba(10,30,60,0.4), transparent),
+        linear-gradient(180deg,#061123 0%, #031021 100%),
+        var(--bg);
+      color:var(--text);
+    }
+
+    .wrap{
+      max-width:1120px;
+      margin:40px auto;
+      padding:28px;
+      border-radius:18px;
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      box-shadow:0 8px 40px rgba(0,0,0,0.6), 0 0 18px rgba(37,176,255,0.04) inset;
+      border:1px solid rgba(80,140,200,0.05);
+    }
+
+    header{
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      margin-bottom:16px;
+    }
+
+    h1{
+      font-size:30px;
+      margin:0;
+      color:var(--text);
+      text-shadow:0 2px 12px rgba(37,176,255,0.18), 0 0 24px rgba(37,176,255,0.12);
+    }
+
+    .card{
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      padding:22px;
+      border-radius:14px;
+      border:1px solid rgba(37,176,255,0.06);
+      box-shadow:var(--neon);
+    }
+
+    form .row{
+      display:grid;
+      grid-template-columns:1fr 1fr;
+      gap:14px;
+      margin-bottom:12px;
+    }
+
+    label{
+      display:block;
+      font-size:13px;
+      color:var(--text);
+      margin-bottom:6px;
+    }
+
+    select,input[type=number]{
+      width:100%;
+      padding:12px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,0.04);
+      background:#081425;
+      color:var(--text);
+    }
+
+    .full{
+      grid-column:1/-1;
+    }
+
+    .custom-inputs{
+      display:grid;
+      grid-template-columns:1fr 1fr;
+      gap:14px;
+      margin-top:12px;
+    }
+
+    button.primary{
+      width:100%;
+      padding:14px;
+      border-radius:12px;
+      border:0;
+      background:linear-gradient(90deg,var(--accent),var(--accent-2));
+      color:#061123;
+      font-weight:700;
+      font-size:16px;
+      cursor:pointer;
+      box-shadow:0 8px 20px rgba(37,176,255,0.14), 0 0 30px rgba(63,179,255,0.06);
+    }
+
+    button.primary:active{
+      transform:translateY(1px);
+    }
+
+    .result{
+      margin-top:18px;
+      padding:16px;
+      border-radius:12px;
+      background:rgba(255,255,255,0.01);
+      border:1px solid rgba(37,176,255,0.04);
+    }
+
+    .progressWrap{
+      background:rgba(255,255,255,0.03);
+      padding:12px;
+      border-radius:10px;
+    }
+
+    .progressBar{
+      height:18px;
+      background:rgba(255,255,255,0.04);
+      border-radius:9px;
+      overflow:hidden;
+    }
+
+    .progressFill{
+      height:100%;
+      width:0%;
+      background:linear-gradient(90deg,var(--accent-2),#7be3ff);
+      box-shadow:0 8px 18px rgba(37,176,255,0.12);
+      border-radius:9px;
+      transition:width 600ms cubic-bezier(.2,.9,.2,1);
+    }
+
+    .progressLabel{
+      margin-top:8px;
+      text-align:center;
+      color:var(--text);
+      font-weight:700;
+    }
+
+    .grid2{
+      display:grid;
+      grid-template-columns:minmax(0, 1.5fr) minmax(280px, 1fr);
+      gap:14px;
+      margin-top:14px;
+      align-items:start;
+    }
+
+    .chartWrap, .tableWrap{
+      background:var(--glass);
+      padding:16px;
+      border-radius:10px;
+    }
+
+    canvas{
+      width:100% !important;
+      height:360px !important;
+    }
+
+    table{
+      width:100%;
+      border-collapse:collapse;
+      color:var(--text);
+    }
+
+    th,td{
+      padding:10px;
+      text-align:left;
+      border-bottom:1px dashed rgba(255,255,255,0.08);
+    }
+
+    th{
+      color:#cfe7ff;
+      font-weight:600;
+    }
+
+    footer{
+      margin-top:18px;
+      color:var(--muted);
+      font-size:13px;
+      text-align:center;
+    }
+
+    @media (max-width:720px){
+      .wrap{margin:18px;padding:18px}
+      form .row,.grid2,.custom-inputs{grid-template-columns:1fr}
+      .card{padding:14px}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap card">
+    <header>
+      <h1>Simulador de Gargalo CPU x GPU</h1>
+    </header>
+
+    <form id="simForm" onsubmit="return false;">
+      <div class="row">
+        <div>
+          <label for="cpuSelect">CPU</label>
+          <select id="cpuSelect"></select>
+        </div>
+
+        <div>
+          <label for="gpuSelect">GPU</label>
+          <select id="gpuSelect"></select>
+        </div>
+
+        <div>
+          <label for="ramFreq">RAM - FrequÃªncia (MHz)</label>
+          <input id="ramFreq" type="number" value="3200" min="800" max="7200">
+        </div>
+
+        <div>
+          <label for="ramCas">RAM - CAS</label>
+          <input id="ramCas" type="number" value="16" min="6" max="40">
+        </div>
+
+        <div>
+          <label for="ssdLat">SSD LatÃªncia (ms)</label>
+          <input id="ssdLat" type="number" step="0.01" value="0.2" min="0.01" max="50">
+        </div>
+
+        <div>
+          <label for="resolution">ResoluÃ§Ã£o</label>
+          <select id="resolution">
+            <option value="1080p">1080p</option>
+            <option value="1440p">1440p</option>
+            <option value="4k">4K</option>
+          </select>
+        </div>
+
+        <div class="full custom-inputs" id="customInputs"></div>
+
+        <div class="full">
+          <button id="btnCalc" class="primary" type="button">Calcular Gargalo</button>
+        </div>
+      </div>
+    </form>
+
+    <div class="result">
+      <div class="progressWrap">
+        <div class="progressBar">
+          <div id="progressFill" class="progressFill"></div>
+        </div>
+        <div id="progressLabel" class="progressLabel">Gargalo: -</div>
+      </div>
+
+      <div class="grid2">
+        <div class="chartWrap">
+          <canvas id="graficoGeral"></canvas>
+        </div>
+        <div class="tableWrap">
+          <table id="resultTable">
+            <thead><tr><th>Componente</th><th>Score</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;color:var(--text)" id="recomendacoes"></div>
+    </div>
+
+    <footer>VersÃ£o demo. Os simuladores ainda estÃ£o em fase de desenvolvimento.</footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="gargaloSCRIP.js"></script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Comprar na Amazon</title>
+  <link rel="icon" type="image/png" href="icon12.png">
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      background: #0d1625;
+      font-family: "Inter", "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 32px 16px;
+      color: #dce3f1;
+    }
+
+    .container {
+      width: min(980px, 100%);
+      margin: 0 auto;
+      background: #0f1b2d;
+      padding: 28px;
+      border: 1px solid #1b3353;
+      border-radius: 12px;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.4);
+    }
+
+    h1 {
+      margin: 0 0 24px;
+      text-align: center;
+      color: #f8fafc;
+      letter-spacing: 0.04em;
+    }
+
+    h2 {
+      margin: 30px 0 14px;
+      color: #8fd3ff;
+      font-size: 1.15rem;
+    }
+
+    .link-list,
+    .product-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .link-list {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+      width: min(420px, 100%);
+      margin: 0 auto;
+    }
+
+    .link-list a,
+    .buy-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 44px;
+      text-decoration: none;
+      padding: 12px 16px;
+      background: #12263e;
+      border: 1px solid #1b3353;
+      color: #c9d6ea;
+      border-radius: 8px;
+      transition: 0.2s ease;
+      font-weight: 700;
+      width: 100%;
+    }
+
+    .link-list a:hover,
+    .buy-button:hover {
+      background: #1d3c63;
+      border-color: #3a6db4;
+      color: #fff;
+    }
+
+    .product-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+
+    .product-card {
+      display: grid;
+      gap: 12px;
+      padding: 16px;
+      background: #101f34;
+      border: 1px solid #203959;
+      border-radius: 8px;
+    }
+
+    .product-name {
+      margin: 0;
+      color: #f8fafc;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .product-price {
+      margin: 0;
+      color: #9fe7c2;
+      font-weight: 800;
+    }
+
+    .buy-button {
+      width: 100%;
+      background: #2563eb;
+      border-color: #3b82f6;
+      color: #ffffff;
+    }
+
+    @media (max-width: 560px) {
+      body {
+        padding: 18px 10px;
+      }
+
+      .container {
+        padding: 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>COMPRAR NA AMAZON</h1>
+
+    <ul class="link-list">
+      <li><a href="nvidia.html">PLACA DE VIDEO NVIDIA RTX</a></li>
+      <li><a href="rxamd.html">PLACA DE VIDEO AMD RX</a></li>
+      <li><a href="processadorINTEL.html">PROCESSADOR INTEL</a></li>
+      <li><a href="processadorAMD.html">PROCESSADOR AMD</a></li>
+      <li><a href="placamaeINTEL.html">PLACA MAE INTEL</a></li>
+      <li><a href="placamaeAMD.html">PLACA MAE AMD</a></li>
+      <li><a href="SSD.html">SSDs</a></li>
+      <li><a href="fonte.html">FONTES</a></li>
+      <li><a href="cooler.html">COOLERS</a></li>
+      <li><a href="gabinete.html">GABINETES</a></li>
+      <li><a href="memoria-ram.html">MEMORIA RAM</a></li>
+    </ul>
+  </main>
+</body>
+</html>

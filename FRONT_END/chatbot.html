@@ -1,0 +1,391 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dream Chat</title>
+    <link rel="icon" type="image/png" href="icon12.png">
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: "Segoe UI", sans-serif;
+            background: #0d1b2a;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #e0e6f5;
+            gap: 16px;
+            padding: 20px;
+        }
+
+        .chat-container {
+            width: 90%;
+            max-width: 700px;
+            height: 80vh;
+            background: #1b263b;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid #415a77;
+        }
+
+        .chat-header {
+            background: #1e3b5a;
+            color: #e0e6f5;
+            padding: 22px;
+            font-size: 22px;
+            font-weight: bold;
+            letter-spacing: 1px;
+            border-bottom: 1px solid #415a77;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+
+        .chat-title {
+            flex: 1;
+            text-align: center;
+        }
+
+        .home-button {
+            width: min(700px, 90%);
+            text-align: center;
+            padding: 10px 18px;
+            background: #1e3b5a;
+            color: #e0e6f5;
+            border: 1px solid #6b85a1;
+            border-radius: 10px;
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 600;
+            transition: 0.2s;
+            white-space: nowrap;
+        }
+
+        .home-button:hover {
+            background: #2b4b6d;
+            border-color: #8aa7c4;
+        }
+
+        .chat-messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            background: #0f1c2f;
+        }
+
+        .message {
+            margin-bottom: 15px;
+            display: flex;
+            align-items: flex-start;
+        }
+
+        .message.user {
+            justify-content: flex-end;
+        }
+
+        .message-content {
+            max-width: 70%;
+            padding: 14px 20px;
+            border-radius: 14px;
+            word-wrap: break-word;
+            font-size: 15px;
+            line-height: 1.55;
+            white-space: pre-wrap;
+        }
+
+        .message.user .message-content {
+            background: #3a86ff;
+            color: white;
+        }
+
+        .message.bot .message-content {
+            background: #1b263b;
+            color: #e0e6f5;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+            border: 1px solid #324a62;
+        }
+
+        .chat-input-container {
+            padding: 20px;
+            background: #1b263b;
+            border-top: 1px solid #415a77;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .chat-input {
+            flex: 1;
+            min-width: 0;
+            padding: 12px 18px;
+            background: #0f1c2f;
+            color: white;
+            border: 2px solid #324a62;
+            border-radius: 25px;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+
+        .chat-input:focus {
+            border-color: #3a86ff;
+        }
+
+        .send-button {
+            padding: 12px 28px;
+            background: #3a86ff;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        .send-button:hover {
+            transform: scale(1.05);
+            background: #4f97ff;
+        }
+
+        .send-button:active {
+            transform: scale(0.95);
+        }
+
+        .send-button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .typing-indicator {
+            display: none;
+            padding: 12px 18px;
+            background: #1b263b;
+            border-radius: 14px;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+            border: 1px solid #324a62;
+            width: fit-content;
+        }
+
+        .typing-indicator.active {
+            display: block;
+        }
+
+        .typing-indicator span {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #3a86ff;
+            margin: 0 2px;
+            animation: typing 1.4s infinite;
+        }
+
+        @keyframes typing {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-8px); }
+        }
+
+        @media (max-width: 640px) {
+            .chat-header {
+                padding: 18px;
+                font-size: 18px;
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+
+            .chat-title {
+                order: -1;
+                flex-basis: 100%;
+            }
+
+            .chat-input-container {
+                padding: 14px;
+            }
+
+            .send-button {
+                padding: 12px 18px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <a class="home-button" href="index.html">Voltar para o inicio</a>
+    <div class="chat-container">
+        <div class="chat-header">
+            <div class="chat-title">DREAM PC CHATBOT</div>
+        </div>
+        <div class="chat-messages" id="chatMessages">
+            <div class="message bot">
+                <div class="message-content">
+                    Hello! How can I help you today?
+                </div>
+            </div>
+        </div>
+        <div class="chat-input-container">
+            <input type="text" class="chat-input" id="chatInput" placeholder="Digite sua mensagem...">
+            <button class="send-button" id="sendButton">Enviar</button>
+        </div>
+    </div>
+
+    <script>
+        const BACKEND_URL = 'http://127.0.0.1:5000';
+        const API_URL = window.location.origin === BACKEND_URL
+            ? window.location.origin
+            : BACKEND_URL;
+        const chatMessages = document.getElementById('chatMessages');
+        const chatInput = document.getElementById('chatInput');
+        const sendButton = document.getElementById('sendButton');
+        let lastHardwareQuery = '';
+        const conversationId = (() => {
+            const storageKey = 'dreampc_conversation_id';
+            let value = localStorage.getItem(storageKey);
+            if (!value) {
+                value = window.crypto?.randomUUID?.() || `dream-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+                localStorage.setItem(storageKey, value);
+            }
+            return value;
+        })();
+
+        function hasHardwareTerm(message) {
+            return /\b(rtx|gtx|geforce|radeon|rx\s?\d|ryzen|intel|core\s?i|ddr[45]|ram|memoria|memÃ³ria|ssd|nvme|fonte|placa[\s-]?mae|placa[\s-]?mÃ£e|cpu|gpu)\b/i.test(message);
+        }
+
+        function asksForExternalPrice(message) {
+            return /\b(newegg|pre[cÃ§]o|custa|valor)\b/i.test(message);
+        }
+
+        function buildBackendMessage(message) {
+            if (asksForExternalPrice(message) && !hasHardwareTerm(message) && lastHardwareQuery) {
+                return `Sobre esta peca: ${lastHardwareQuery}. ${message}`;
+            }
+
+            return message;
+        }
+
+        function addMessage(content, isUser = false) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${isUser ? 'user' : 'bot'}`;
+
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'message-content';
+            contentDiv.textContent = content;
+
+            messageDiv.appendChild(contentDiv);
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function formatNeweggProducts(products) {
+            if (!Array.isArray(products) || products.length === 0) {
+                return '';
+            }
+
+            const lines = ['Precos consultados na Newegg:'];
+
+            products.slice(0, 3).forEach((item) => {
+                const title = item.title || 'Produto sem titulo';
+                const price = item.price ? `$${item.price}` : 'preco indisponivel';
+                lines.push(`- ${title} | ${price}`);
+            });
+
+            return lines.join('\n');
+        }
+
+        function showTyping(show) {
+            let typingIndicator = document.querySelector('.typing-indicator');
+
+            if (show) {
+                if (!typingIndicator) {
+                    const messageDiv = document.createElement('div');
+                    messageDiv.className = 'message bot';
+
+                    typingIndicator = document.createElement('div');
+                    typingIndicator.className = 'typing-indicator active';
+                    typingIndicator.innerHTML = '<span></span><span></span><span></span>';
+
+                    messageDiv.appendChild(typingIndicator);
+                    chatMessages.appendChild(messageDiv);
+                } else {
+                    typingIndicator.classList.add('active');
+                }
+            } else if (typingIndicator) {
+                typingIndicator.parentElement.remove();
+            }
+
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        async function sendMessage() {
+            const message = chatInput.value.trim();
+
+            if (!message) return;
+
+            addMessage(message, true);
+            const backendMessage = buildBackendMessage(message);
+            if (hasHardwareTerm(message)) {
+                lastHardwareQuery = message;
+            }
+            chatInput.value = '';
+            sendButton.disabled = true;
+
+            showTyping(true);
+
+            try {
+                const response = await fetch(`${API_URL}/chat`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        mensagem: backendMessage,
+                        conversation_id: conversationId
+                    })
+                });
+
+                const data = await response.json();
+
+                showTyping(false);
+
+                if (!response.ok || !data.success) {
+                    addMessage('Erro: ' + (data.error || 'Falha ao processar a mensagem.'));
+                    return;
+                }
+
+                const botReply = data.response || data.resposta || 'Sem resposta do servidor.';
+                const neweggSummary = formatNeweggProducts(data.newegg_products);
+                addMessage(neweggSummary ? `${botReply}\n\n${neweggSummary}` : botReply);
+            } catch (error) {
+                showTyping(false);
+                addMessage(`Erro ao conectar com o servidor. Abra o site pelo backend em ${BACKEND_URL} ou verifique se ele esta rodando.`);
+                console.error('Erro:', error);
+            } finally {
+                sendButton.disabled = false;
+                chatInput.focus();
+            }
+        }
+
+        sendButton.addEventListener('click', sendMessage);
+
+        chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        chatInput.focus();
+    </script>
+</body>
+</html>

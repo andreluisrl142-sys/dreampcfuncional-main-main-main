@@ -1,0 +1,162 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Compatibilidade de SSD</title>
+
+<link rel="icon" type="image/png" href="icon12.png">
+
+<style>
+    body {
+        background:#0f172a;
+        color:white;
+        font-family:Arial;
+        margin:0;
+        min-height:100vh;
+        padding:36px 16px;
+    }
+
+    .page-shell {
+        width:min(550px, 100%);
+        margin:0 auto;
+    }
+
+    .container {
+        width:100%;
+        background:#1e293b;
+        padding:20px;
+        border-radius:15px;
+        box-shadow:0 0 15px rgba(0,0,0,0.4);
+        box-sizing:border-box;
+    }
+
+    h1 {
+        text-align:center;
+        color:#38bdf8;
+    }
+
+    .home-btn {
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        width:100%;
+        margin:0 0 16px;
+        padding:10px;
+        border-radius:10px;
+        background:#334155;
+        color:white;
+        font-size:15px;
+        text-decoration:none;
+        transition:background 0.2s ease;
+    }
+
+    .home-btn:hover {
+        background:#475569;
+    }
+
+    .box {
+        margin:15px 0;
+    }
+
+    select {
+        width:100%;
+        padding:10px;
+        border-radius:10px;
+        background:#334155;
+        color:white;
+        border:none;
+        font-size:15px;
+    }
+
+    .result-box {
+        background:#0ea5e9;
+        padding:15px;
+        border-radius:10px;
+        text-align:center;
+        margin-top:20px;
+        color:black;
+    }
+
+    #ssd-compat {
+        font-size:22px;
+        font-weight:bold;
+    }
+
+    .ok { color:#065f46; }
+    .warn { color:#78350f; }
+    .bad { color:#7f1d1d; }
+</style>
+
+</head>
+<body>
+
+<div class="page-shell">
+    <a class="home-btn" href="index.html">Voltar para o inicio</a>
+    <div class="container">
+   <h1>Verificar compatibilidade de SSD</h1>
+    
+    <div class="box">
+        <label>Placa-m&atilde;e:</label>
+        <select id="motherboardSelect">
+            <option value="">&mdash; selecione &mdash;</option>
+
+            <option value="x570" data-socket="AM4">Chipset X570 (AM4)</option>
+            <option value="a520" data-socket="AM4">Chipset A520 (AM4)</option>
+            <option value="x470" data-socket="AM4">Chipset X470 (AM4)</option>
+            <option value="b450" data-socket="AM4">Chipset AMD B-450 AM4</option>
+            <option value="b550" data-socket="AM4">Chipset AMD B-550 AM4</option>
+
+            <option value="b650" data-socket="AM5">Chipset AMD B-650 AM5</option>
+            <option value="B650EX" data-socket="AM5">Chipset AMD B-650EX AM5</option>
+            <option value="x670" data-socket="AM5">Chipset MSI X670 (AM5)</option>
+            <option value="x670e" data-socket="AM5">Chipset X670E (AM5)</option>
+            <option value="a620" data-socket="AM5">Chipset A620 (AM5)</option>
+            <option value="x870e" data-socket="AM5">Chipset X870E (AM5)</option>
+            <option value="x870" data-socket="AM5">Chipset X870 (AM5)</option>
+            <option value="b850" data-socket="AM5">Chipset B850 (AM5)</option>
+
+            <option value="z790" data-socket="LGA1700">Chipset Z790 (LGA1700)</option>
+            <option value="z690" data-socket="LGA1700">Chipset Z690 (LGA1700)</option>
+            <option value="b760" data-socket="LGA1700">Chipset B760 (LGA1700)</option>
+            <option value="b660" data-socket="LGA1700">Chipset B660 (LGA1700)</option>
+            <option value="h770" data-socket="LGA1700">Chipset H770 (LGA1700)</option>
+            <option value="h610" data-socket="LGA1700">Chipset H610 (LGA1700)</option>
+
+            <option value="z590" data-socket="LGA1200">Chipset Z590 (LGA1200)</option>
+            <option value="z490" data-socket="LGA1200">Chipset Z490 (LGA1200)</option>
+            <option value="b560" data-socket="LGA1200">Chipset B560 (LGA1200)</option>
+            <option value="h570" data-socket="LGA1200">Chipset H570 (LGA1200)</option>
+            <option value="b460" data-socket="LGA1200">Chipset B460 (LGA1200)</option>
+            <option value="h410" data-socket="LGA1200">Chipset H410 (LGA1200)</option>
+
+            <option value="h110" data-socket="LGA1151">Chipset H110 (LGA1151)</option>
+            <option value="b250" data-socket="LGA1151">Chipset B250 (LGA1151)</option>
+            <option value="h270" data-socket="LGA1151">Chipset H270 (LGA1151)</option>
+            <option value="b360" data-socket="LGA1151">Chipset B360 (LGA1151)</option>
+            <option value="z390" data-socket="LGA1151">Chipset Z390 (LGA1151)</option>
+        </select>
+    </div>
+
+    <div class="box">
+        <label>SSD:</label>
+        <select id="ssdSelect">
+            <option value="">&mdash; selecione &mdash;</option>
+            <option value="nvme3" data-gen="3">NVMe PCIe 3.0</option>
+            <option value="nvme4" data-gen="4">NVMe PCIe 4.0</option>
+            <option value="nvme5" data-gen="5">NVMe PCIe 5.0</option>
+            <option value="sata" data-gen="0">SSD SATA</option>
+        </select>
+    </div>
+
+    <h2>Resultado:</h2>
+
+    <div class="result-box">
+        <strong id="ssd-compat">&mdash;</strong>
+        <p id="ssd-compat-msg">Selecione uma placa-m&atilde;e e um SSD.</p>
+    </div>
+    </div>
+</div>
+
+<script src="ssd.js"></script>
+</body>
+</html>
