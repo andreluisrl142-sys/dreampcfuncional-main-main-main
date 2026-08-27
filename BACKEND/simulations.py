@@ -3,6 +3,7 @@ import re
 
 from pricing import USD_TO_BRL_RATE, format_brl, usd_to_brl
 from power import estimate_build_power, infer_gpu_power_watts, recommended_psu_watts
+from amazon_ram_products import find_amazon_offer
 
 
 RESOLUTION_DEMAND = {
@@ -92,7 +93,14 @@ def _chipset_key(motherboard):
 def _preferred_ram_types(motherboard):
     socket = str(_value(motherboard, "socket", "")).upper()
     text = _text(motherboard, "name", "chipset", "ram_type", "type")
+    explicit_ram_type = str(_value(motherboard, "ram_type", "")).upper()
 
+    if explicit_ram_type in {"DDR4", "DDR5"}:
+        return {explicit_ram_type}
+    if re.search(r"\bD5\b", text.upper()):
+        return {"DDR5"}
+    if re.search(r"\bD4\b", text.upper()):
+        return {"DDR4"}
     if "DDR5" in text.upper() and "DDR4" in text.upper():
         return {"DDR4", "DDR5"}
     if "DDR5" in text.upper():
@@ -104,7 +112,7 @@ def _preferred_ram_types(motherboard):
     if socket == "AM4":
         return {"DDR4"}
     if socket == "LGA1700":
-        return {"DDR4", "DDR5"}
+        return set()
     if socket == "LGA1851":
         return {"DDR5"}
     return set()
@@ -330,6 +338,46 @@ def _part_price_text(item):
     return f"US$ {price:.2f} ({format_brl(price)})" if price is not None else "Nao disponivel"
 
 
+def _amazon_lookup_name(display_name, category, item):
+    bits = [display_name]
+    if category == "RAM":
+        if _value(item, "capacity_gb"):
+            bits.append(f"{_value(item, 'capacity_gb')} GB")
+        if _value(item, "ram_type"):
+            bits.append(str(_value(item, "ram_type")))
+        if _value(item, "ram_speed_mhz"):
+            bits.append(f"{_value(item, 'ram_speed_mhz')}MHz")
+    elif category == "Armazenamento":
+        capacity = _value(item, "capacity_gb")
+        if capacity:
+            bits.append("1 TB" if capacity == 1000 else f"{capacity} GB")
+        if _value(item, "pcie_gen"):
+            bits.append(f"PCIe {_value(item, 'pcie_gen')}")
+    elif category == "Placa-Mae":
+        chipset = _chipset_key(item)
+        if chipset:
+            bits.append(chipset.upper())
+    return " ".join(str(bit) for bit in bits if bit)
+
+
+def _amazon_offer_for_part(category, item):
+    if not item:
+        return None
+    return find_amazon_offer(_amazon_lookup_name(_part_name(item), category, item), category)
+
+
+def _amazon_known_total_brl(parts):
+    total = 0
+    offers = {}
+    for category in DISPLAY_CATEGORIES:
+        offer = _amazon_offer_for_part(category, parts.get(category))
+        if offer:
+            offers[category] = offer
+            if offer.get("price_brl") is not None:
+                total += offer["price_brl"]
+    return total or None, offers
+
+
 def _estimate_gpu_power(gpu):
     return infer_gpu_power_watts(gpu)
 
@@ -350,6 +398,29 @@ def _build_candidate_from_items(catalog_bundle, selected_items):
     parts = {category: selected_items.get(category) for category in BUILD_CATEGORIES}
     parts["Cooler"] = _first_item(catalog_bundle, "Cooler")
     return parts
+
+
+def _safe_part_details(item):
+    if not item:
+        return {}
+    allowed_keys = (
+        "name",
+        "socket",
+        "ram_type",
+        "ram_speed_mhz",
+        "capacity_gb",
+        "module_count",
+        "module_capacity_gb",
+        "pcie_gen",
+        "memory",
+        "wattage",
+        "graphics",
+    )
+    return {
+        key: item[key]
+        for key in allowed_keys
+        if item.get(key) is not None
+    }
 
 
 def _candidate_pool(catalog_bundle, category):
@@ -425,6 +496,15 @@ def _build_quality_score(parts, simulations):
 def _candidate_builds(catalog_bundle, resolution):
     seen_signatures = set()
     pools = [_candidate_pool(catalog_bundle, category) for category in BUILD_CATEGORIES]
+    requested_ram_capacity = (catalog_bundle.get("_meta") or {}).get("requested_ram_capacity")
+    if requested_ram_capacity:
+        ram_index = BUILD_CATEGORIES.index("RAM")
+        requested_ram_pool = [
+            item for item in pools[ram_index]
+            if _value(item, "capacity_gb") == requested_ram_capacity
+        ]
+        if requested_ram_pool:
+            pools[ram_index] = requested_ram_pool
 
     for combination in product(*pools):
         selected_items = dict(zip(BUILD_CATEGORIES, combination))
@@ -436,11 +516,15 @@ def _candidate_builds(catalog_bundle, resolution):
 
         build_simulations = _simulate_build(parts, resolution)
         total_usd = _build_total_usd(parts)
+        amazon_known_total_brl, amazon_offers = _amazon_known_total_brl(parts)
         yield {
             "label": "Build 1",
             "status": _build_status(build_simulations),
             "parts": {category: _part_name(item) for category, item in parts.items()},
+            "part_details": {category: _safe_part_details(item) for category, item in parts.items()},
             "prices": {category: _part_price_text(item) for category, item in parts.items()},
+            "amazon_known_total_brl": amazon_known_total_brl,
+            "amazon_offers": amazon_offers,
             "total_usd": total_usd,
             "total_brl": float(usd_to_brl(total_usd)) if total_usd is not None else None,
             "simulations": build_simulations,
@@ -452,6 +536,45 @@ def _budget_adjusted_quality(build, budget_brl, user_message):
     score = build["_quality_score"]
     raw_parts = build.get("_raw_parts") or {}
     normalized_message = (user_message or "").lower()
+
+    if budget_brl and _is_gaming_build_request(user_message):
+        amazon_known_total = build.get("amazon_known_total_brl")
+        if amazon_known_total:
+            if amazon_known_total > budget_brl:
+                score -= (amazon_known_total - budget_brl) * 4
+            raw_gpu = raw_parts.get("GPU")
+            gpu_offer = (build.get("amazon_offers") or {}).get("GPU")
+            if gpu_offer and gpu_offer.get("price_brl"):
+                gpu_ratio = gpu_offer["price_brl"] / budget_brl
+                if gpu_ratio > 0.55:
+                    score -= (gpu_ratio - 0.55) * 100000
+                if gpu_ratio > 0.65:
+                    score -= 50000
+
+            ram = raw_parts.get("RAM")
+            ram_capacity = _value(ram, "capacity_gb", 0)
+            ram_offer = (build.get("amazon_offers") or {}).get("RAM")
+            requested_ram_capacity = bool(re.search(r"\b(8|16|32|64|96|128)\s*gb\b", normalized_message))
+            if budget_brl <= 8000 and not requested_ram_capacity:
+                if not ram_offer:
+                    score -= 900
+                if isinstance(ram_capacity, (int, float)) and ram_capacity > 16:
+                    score -= 450
+
+        budget_usd = budget_brl / float(USD_TO_BRL_RATE)
+        ratio_targets = (
+            ("CPU", 0.15, 0.25),
+            ("GPU", 0.40, 0.50),
+        )
+        for category, minimum, maximum in ratio_targets:
+            price = _price_value(raw_parts.get(category))
+            if price is None:
+                continue
+            ratio = price / budget_usd
+            if ratio < minimum:
+                score -= (minimum - ratio) * 30000
+            elif ratio > maximum:
+                score -= (ratio - maximum) * 30000
 
     if budget_brl and budget_brl <= 5000:
         requested_large_ram = bool(re.search(r"\b(32|64|96|128)\s*gb\b", normalized_message))
@@ -535,15 +658,23 @@ def validate_build_candidate(build, policy):
     budget_rules_reason = "integrated_graphics" if integrated_graphics_only else "missing_budget" if budget_brl is None else None
     if budget_brl is not None and not integrated_graphics_only and _is_gaming_build_request(user_message):
         budget_usd = budget_brl / float(USD_TO_BRL_RATE)
-        cpu_price = _price_value(raw_parts.get("CPU"))
-        gpu_price = _price_value(raw_parts.get("GPU"))
-        if cpu_price is None or gpu_price is None:
+        ratio_inputs = {}
+        for category in ("CPU", "GPU"):
+            offer = _amazon_offer_for_part(category, raw_parts.get(category))
+            if offer and offer.get("price_brl") is not None:
+                ratio_inputs[category] = offer["price_brl"] / budget_brl
+            else:
+                price = _price_value(raw_parts.get(category))
+                if price is not None:
+                    ratio_inputs[category] = price / budget_usd
+
+        if "CPU" not in ratio_inputs or "GPU" not in ratio_inputs:
             errors.append("CPU e GPU precisam ter preco para validar a distribuicao do orcamento.")
         else:
-            if not 0.15 <= cpu_price / budget_usd <= 0.25:
-                errors.append("O processador precisa representar entre 15% e 25% do orcamento.")
-            if not 0.40 <= gpu_price / budget_usd <= 0.50:
-                errors.append("A placa de video precisa representar entre 40% e 50% do orcamento.")
+            if not 0.13 <= ratio_inputs["CPU"] <= 0.27:
+                warnings.append("O processador ficou fora da faixa ideal de 15% a 25% do orcamento.")
+            if not 0.40 <= ratio_inputs["GPU"] <= 0.50:
+                warnings.append("A placa de video ficou fora da faixa ideal de 40% a 50% do orcamento.")
 
     return {
         "eligible": not errors,
@@ -633,7 +764,12 @@ def _select_best_build(catalog_bundle, resolution, budget_brl, user_message=""):
 
     if budget_brl:
         priced = [build for build in pool if build["total_brl"] is not None]
-        within_budget = [build for build in priced if build["total_brl"] <= budget_brl]
+        real_budget_candidates = [
+            build for build in priced
+            if not build.get("amazon_known_total_brl") or build["amazon_known_total_brl"] <= budget_brl
+        ]
+        budget_pool = real_budget_candidates or priced
+        within_budget = [build for build in budget_pool if build["total_brl"] <= budget_brl]
         if within_budget:
             return max(
                 within_budget,
@@ -674,6 +810,11 @@ def build_simulation_report(user_message, catalog_bundle, include_build=True):
 
     selected_build = _select_best_build(catalog_bundle, resolution, budget_brl, user_message)
     selected_build["label"] = "Build 1"
+    if "part_details" not in selected_build and selected_build.get("_raw_parts"):
+        selected_build["part_details"] = {
+            category: _safe_part_details(item)
+            for category, item in selected_build["_raw_parts"].items()
+        }
     selected_build.pop("_quality_score", None)
     selected_build.pop("_raw_parts", None)
     selected_build.pop("validation", None)

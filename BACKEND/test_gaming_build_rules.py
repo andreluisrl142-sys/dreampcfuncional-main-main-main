@@ -37,11 +37,16 @@ class GamingBuildRuleTests(unittest.TestCase):
                 "parts": {},
                 "prices": {},
                 "simulations": {},
-                "rule_errors": ["A placa de video precisa representar entre 40% e 50% do orcamento."],
+                "rule_errors": ["A memoria RAM excede o limite de 32 GB para um PC gamer padrao."],
             }]
         })
         self.assertIn("Nao gerei a build", answer)
-        self.assertIn("40% e 50%", answer)
+        self.assertIn("32 GB", answer)
+
+    def test_budget_distribution_is_warning_not_hard_error(self):
+        build = self._build(cpu_price=90, gpu_price=430)
+        errors = _gaming_build_rule_errors(build, 5000, "monte um pc gamer")
+        self.assertFalse(any("processador precisa representar" in error for error in errors))
 
 
 if __name__ == "__main__":

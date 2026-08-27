@@ -86,9 +86,19 @@ def is_new_build_request(message):
     return bool(re.search(r"\b(monte|monto|montar|montagem|nova build|outra build|novo pc|pc gamer)\b", normalized))
 
 
+def is_budget_build_request(message):
+    normalized = str(message or "").lower()
+    return bool(
+        re.search(r"\b\d+(?:[.,]\d+)?\s*(?:mil|k)\b", normalized)
+        or re.search(r"\br?\$?\s*\d{4,5}\b", normalized)
+    )
+
+
 def classify_message_intent(message):
     normalized = str(message or "").lower()
     if is_new_build_request(normalized):
+        return "new_build"
+    if is_budget_build_request(normalized):
         return "new_build"
     if re.search(r"\b(meu objetivo|pretendo|vou jogar|jogar (?:em|a)|resolucao|1080p|1440p|4k)\b", normalized):
         return "context_update"

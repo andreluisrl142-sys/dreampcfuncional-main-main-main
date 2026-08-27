@@ -243,6 +243,15 @@ header p {
   box-shadow: none;
 }
 
+.page-back {
+  width: min(1180px, calc(100% - 32px));
+  margin: 0 auto 24px;
+}
+
+.page-back .cta-btn {
+  width: max-content;
+}
+
 .wrap {
   padding-bottom: 32px;
 }

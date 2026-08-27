@@ -9,6 +9,7 @@ from pathlib import Path
 from pricing import USD_TO_BRL_RATE, format_brl
 from power import estimate_build_power, recommended_psu_watts
 from frontend_prices import apply_frontend_price, load_frontend_prices
+from amazon_ram_products import find_amazon_offer
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -667,6 +668,34 @@ def _gpu_matches_requested_brand(item, normalized_message):
     return True
 
 
+def _amazon_offer_for_catalog_item(item, category):
+    if not item:
+        return None
+    name = str(item.get("name") or item.get("chipset") or "")
+    if category == "CPU":
+        name = name.replace("Core ", "Intel Core ")
+    if category == "GPU" and item.get("memory"):
+        name = f"{name} {item['memory']} GB"
+    elif category == "Placa-Mae":
+        chipset = _chipset_key(item)
+        if chipset:
+            name = f"{name} {chipset.upper()}"
+    elif category == "RAM":
+        if item.get("capacity_gb"):
+            name = f"{name} {item['capacity_gb']} GB"
+        if item.get("ram_type"):
+            name = f"{name} {item['ram_type']}"
+        if item.get("ram_speed_mhz"):
+            name = f"{name} {item['ram_speed_mhz']}MHz"
+    elif category == "Armazenamento":
+        capacity = item.get("capacity_gb")
+        if capacity:
+            name = f"{name} {'1 TB' if capacity == 1000 else f'{capacity} GB'}"
+        if item.get("pcie_gen"):
+            name = f"{name} PCIe {item['pcie_gen']}"
+    return find_amazon_offer(name, category)
+
+
 def _rank_candidates(items, category, tier, normalized_message):
     items = list(items)
     priced_items = [item for item in items if _has_price(item)]
@@ -794,6 +823,15 @@ def _pick_cpu(conn, matched, tier, normalized_message, budget_brl=None):
         if tier == "balanced":
             balanced = [item for item in filtered if _score_value(item, "price") <= 300 and _score_value(item, "cores") <= 16]
             filtered = balanced or filtered
+        if budget_brl:
+            amazon_cpu = [
+                item for item in filtered
+                if (offer := _amazon_offer_for_catalog_item(item, "CPU"))
+                and offer.get("price_brl") is not None
+                and offer["price_brl"] <= budget_brl * 0.25
+            ]
+            if amazon_cpu:
+                filtered = amazon_cpu
         if filtered:
             candidates = filtered
     ranked = _rank_candidates(candidates, "CPU", tier, normalized_message)
@@ -841,13 +879,22 @@ def _pick_gpu(conn, matched, tier, normalized_message, budget_brl=None):
             ]
             if value_1080p:
                 filtered = value_1080p
+        if budget_brl and not (_wants_nvidia_gpu(normalized_message) or _wants_amd_gpu(normalized_message)):
+            amazon_balanced = [
+                item for item in filtered
+                if (offer := _amazon_offer_for_catalog_item(item, "GPU"))
+                and offer.get("price_brl") is not None
+                and offer["price_brl"] <= budget_brl * 0.50
+            ]
+            if amazon_balanced:
+                filtered = amazon_balanced
         if filtered:
             candidates = filtered
     ranked = _rank_candidates(candidates, "GPU", tier, normalized_message)
     return _pick_first(ranked)
 
 
-def _pick_motherboard(conn, matched, cpu, tier, normalized_message):
+def _pick_motherboard(conn, matched, cpu, tier, normalized_message, budget_brl=None):
     candidates = [item for item in matched if item.get("_table") in CATEGORY_TABLES["Placa-Mae"]] if _mentions_specific_motherboard(normalized_message) else []
     if not candidates:
         candidates = _category_pool(conn, "Placa-Mae")
@@ -869,6 +916,31 @@ def _pick_motherboard(conn, matched, cpu, tier, normalized_message):
             ]
         if same_chipset:
             candidates = same_chipset
+
+    if budget_brl and not requested_chipset:
+        practical_chipsets = [item for item in candidates if _chipset_key(item) in {"b760", "b660", "b650", "b550", "a620", "a520"}]
+        if practical_chipsets:
+            candidates = practical_chipsets
+
+        amazon_practical = [
+            item for item in candidates
+            if (offer := _amazon_offer_for_catalog_item(item, "Placa-Mae"))
+            and offer.get("price_brl") is not None
+            and offer["price_brl"] <= budget_brl * 0.22
+        ]
+        if amazon_practical:
+            candidates = amazon_practical
+
+        wants_ddr5 = bool(re.search(r"\bddr\s*5\b|\bddr5\b", normalized_message))
+        wants_ddr4 = bool(re.search(r"\bddr\s*4\b|\bddr4\b", normalized_message))
+        if cpu and cpu.get("socket") == "LGA1700" and not wants_ddr5:
+            ddr4_boards = [item for item in candidates if item.get("ram_type") == "DDR4" or "DDR4" in str(item.get("name", "")).upper()]
+            if ddr4_boards and not wants_ddr5:
+                candidates = ddr4_boards
+        elif wants_ddr4:
+            ddr4_boards = [item for item in candidates if item.get("ram_type") == "DDR4" or "DDR4" in str(item.get("name", "")).upper()]
+            if ddr4_boards:
+                candidates = ddr4_boards
 
     ranked = _rank_candidates(candidates, "Placa-Mae", tier, normalized_message)
     return _pick_first(ranked)
@@ -901,6 +973,8 @@ def _pick_ram(conn, matched, motherboard, tier, normalized_message, budget_brl=N
             ]
         if compatible:
             candidates = compatible
+    else:
+        preferred_type = None
 
     if budget_brl and requested_capacity:
         priced_requested = [
@@ -928,13 +1002,21 @@ def _pick_ram(conn, matched, motherboard, tier, normalized_message, budget_brl=N
         "balanced": (16, 32),
         "performance": (16, 32),
     }
-    minimum_capacity, maximum_capacity = capacity_limits[tier]
-    suitable_capacity = [
-        item for item in candidates
-        if minimum_capacity <= _score_value(item, "capacity_gb") <= maximum_capacity
-    ]
-    if suitable_capacity:
-        candidates = suitable_capacity
+    if requested_capacity:
+        exact_capacity = [
+            item for item in candidates
+            if _score_value(item, "capacity_gb") == requested_capacity
+        ]
+        if exact_capacity:
+            candidates = exact_capacity
+    else:
+        minimum_capacity, maximum_capacity = capacity_limits[tier]
+        suitable_capacity = [
+            item for item in candidates
+            if minimum_capacity <= _score_value(item, "capacity_gb") <= maximum_capacity
+        ]
+        if suitable_capacity:
+            candidates = suitable_capacity
 
     if budget_brl and not requested_capacity:
         standard_ram = [
@@ -953,6 +1035,31 @@ def _pick_ram(conn, matched, motherboard, tier, normalized_message, budget_brl=N
         if standard_ram:
             candidates = standard_ram
 
+        amazon_ram = [
+            item for item in candidates
+            if (offer := _amazon_offer_for_catalog_item(item, "RAM"))
+            and offer.get("price_brl") is not None
+            and offer["price_brl"] <= budget_brl * 0.16
+        ]
+        if not amazon_ram:
+            preferred_type = (motherboard or {}).get("ram_type") or preferred_type
+            if not preferred_type and (motherboard or {}).get("socket") == "AM4":
+                preferred_type = "DDR4"
+            elif not preferred_type and (motherboard or {}).get("socket") == "AM5":
+                preferred_type = "DDR5"
+            amazon_ram = [
+                item for item in _fetch_rows(conn, "ram")
+                if 8 <= _score_value(item, "capacity_gb") <= 32
+                and item.get("ram_type") in {"DDR4", "DDR5"}
+                and (not preferred_type or item.get("ram_type") == preferred_type)
+                and (offer := _amazon_offer_for_catalog_item(item, "RAM"))
+                and offer.get("price_brl") is not None
+                and offer["price_brl"] <= budget_brl * 0.16
+            ]
+        if amazon_ram:
+            preferred_16 = [item for item in amazon_ram if _score_value(item, "capacity_gb") == 16]
+            candidates = preferred_16 or amazon_ram
+
     if tier in {"entry", "balanced"}:
         affordable = [
             item for item in candidates
@@ -962,6 +1069,18 @@ def _pick_ram(conn, matched, motherboard, tier, normalized_message, budget_brl=N
             candidates = affordable
 
     explicit_large_capacity = bool(re.search(r"\b(32|64|96|128)\s*gb\b", normalized_message))
+    explicit_ram_speed = bool(re.search(r"\b(4[0-9]{3}|5[0-9]{3}|6[0-9]{3}|7[0-9]{3}|8[0-9]{3})\s*(?:mhz)?\b", normalized_message))
+    if budget_brl and budget_brl <= 8000 and not explicit_ram_speed:
+        practical_speed = [
+            item for item in candidates
+            if (
+                (item.get("ram_type") == "DDR5" and 4800 <= _score_value(item, "ram_speed_mhz") <= 6000)
+                or (item.get("ram_type") == "DDR4" and 3000 <= _score_value(item, "ram_speed_mhz") <= 3600)
+            )
+        ]
+        if practical_speed:
+            candidates = practical_speed
+
     if budget_brl and budget_brl <= 5000 and not explicit_large_capacity:
         efficient_16gb = [
             item for item in candidates
@@ -988,7 +1107,7 @@ def _pick_ram(conn, matched, motherboard, tier, normalized_message, budget_brl=N
     return _pick_first(ranked)
 
 
-def _pick_storage(conn, matched, tier, normalized_message, motherboard=None):
+def _pick_storage(conn, matched, tier, normalized_message, motherboard=None, budget_brl=None):
     candidates = [item for item in matched if item.get("_table") in CATEGORY_TABLES["Armazenamento"]]
     if not candidates:
         candidates = _fetch_rows(conn, "ssd")
@@ -1012,6 +1131,15 @@ def _pick_storage(conn, matched, tier, normalized_message, motherboard=None):
         ]
         if suitable:
             candidates = suitable
+        if budget_brl:
+            amazon_suitable = [
+                item for item in candidates
+                if (offer := _amazon_offer_for_catalog_item(item, "Armazenamento"))
+                and offer.get("price_brl") is not None
+                and offer["price_brl"] <= budget_brl * 0.20
+            ]
+            if amazon_suitable:
+                candidates = amazon_suitable
     ranked = _rank_candidates(candidates, "Armazenamento", tier, normalized_message)
     return _pick_first(ranked)
 
@@ -1208,6 +1336,17 @@ def _normalize_row(table_name, row):
             dual_channel_bonus = 12 if module_count >= 2 else 0
             normalized["score"] = round(capacity * 2 + speed * 0.01 + dual_channel_bonus)
 
+    if table_name == "motherboards":
+        motherboard_text = f"{normalized.get('name', '')} {normalized.get('type', '')}".upper()
+        if "DDR5" in motherboard_text:
+            normalized["ram_type"] = "DDR5"
+        elif "DDR4" in motherboard_text:
+            normalized["ram_type"] = "DDR4"
+        elif re.search(r"\bD5\b", motherboard_text):
+            normalized["ram_type"] = "DDR5"
+        elif re.search(r"\bD4\b", motherboard_text):
+            normalized["ram_type"] = "DDR4"
+
     if table_name == "psu" and "wattage" in normalized:
         wattage_text = f"{normalized['wattage']}W"
         if "name" not in normalized or not normalized.get("name"):
@@ -1358,6 +1497,8 @@ def get_catalog_bundle(user_message, per_category=3):
     normalized_message = _normalize_user_message(user_message)
     matched = search_catalog(user_message, limit=12)
     tier, budget_brl = _budget_tier(user_message)
+    requested_ram_capacity_match = re.search(r"\b(8|16|32|64|96|128)\s*gb\b", normalized_message)
+    requested_ram_capacity = int(requested_ram_capacity_match.group(1)) if requested_ram_capacity_match else None
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
 
@@ -1367,9 +1508,9 @@ def get_catalog_bundle(user_message, per_category=3):
         selected_cpu = _pick_cpu(conn, matched, tier, normalized_message, budget_brl)
         integrated_only = _wants_integrated_graphics(normalized_message)
         selected_gpu = None if integrated_only else _pick_gpu(conn, matched, tier, normalized_message, budget_brl)
-        selected_motherboard = _pick_motherboard(conn, matched, selected_cpu, tier, normalized_message)
+        selected_motherboard = _pick_motherboard(conn, matched, selected_cpu, tier, normalized_message, budget_brl)
         selected_ram = _pick_ram(conn, matched, selected_motherboard, tier, normalized_message, budget_brl)
-        selected_storage = _pick_storage(conn, matched, tier, normalized_message, selected_motherboard)
+        selected_storage = _pick_storage(conn, matched, tier, normalized_message, selected_motherboard, budget_brl)
         selected_cooler = _pick_cooler(conn, matched, selected_cpu, tier, normalized_message)
 
         estimated_power = estimate_build_power(
@@ -1489,6 +1630,14 @@ def get_catalog_bundle(user_message, per_category=3):
                     if filtered_storage:
                         extra_pool = filtered_storage
 
+            if category == "RAM" and requested_ram_capacity:
+                requested_ram_pool = [
+                    item for item in extra_pool
+                    if _score_value(item, "capacity_gb") == requested_ram_capacity
+                ]
+                if requested_ram_pool:
+                    extra_pool = requested_ram_pool
+
             ranked = _rank_candidates(extra_pool, category, tier, normalized_message)
             seen_names = {item.get("name") for item in bundle[category]}
             for item in ranked:
@@ -1513,6 +1662,7 @@ def get_catalog_bundle(user_message, per_category=3):
             "estimated_power_watts": estimated_power,
             "recommended_psu_watts": recommended_psu_watts(estimated_power),
             "integrated_graphics_only": integrated_only,
+            "requested_ram_capacity": requested_ram_capacity,
         }
 
         return bundle

@@ -31,6 +31,8 @@ class ConversationMemoryTests(unittest.TestCase):
         self.assertTrue(is_new_build_request("como eu monto um pc com video integrado"))
         self.assertTrue(is_new_build_request("omo eu monto um pc com video integrado"))
         self.assertFalse(is_new_build_request("E um i3, vale a pena?"))
+        self.assertEqual(classify_message_intent("7 mil?"), "new_build")
+        self.assertEqual(classify_message_intent("R$ 7000"), "new_build")
         self.assertEqual(classify_message_intent("meu objetivo e jogar em 1080p"), "context_update")
         self.assertTrue(is_catalog_expansion_request("quais outros processadores eu posso usar?"))
 

@@ -1,8 +1,13 @@
+import re
+import unicodedata
+
+
 AMAZON_RAM_PRODUCTS = [
     {
         "name": "8 GB DDR4 3200",
         "price_brl": 400,
-        "url": "https://link.amazon/B026lVCWg",
+        "url": "https://link.amazon/B01ACaZZC",
+        "note": "Recomendado usar dual channel 2x8 GB.",
     },
     {
         "name": "16 GB RAM 3200",
@@ -51,6 +56,17 @@ AMAZON_COOLER_PRODUCTS = [
     {"name": "Water cooler 280mm", "price_brl": 411, "url": "https://link.amazon/B04T08CI5"},
     {"name": "Water cooler 360mm", "price_brl": 460, "url": "https://link.amazon/B0iJM8wm7"},
     {"name": "Air cooler", "price_brl": 110, "url": "https://link.amazon/B0ctaUzGu"},
+]
+
+AMAZON_PSU_PRODUCTS = [
+    {"name": "Fonte 500W MSI", "price_brl": 300, "url": "https://link.amazon/B0aagvcz2"},
+    {"name": "Fonte 550W Corsair", "price_brl": 340, "url": "https://link.amazon/B02VhdOFu"},
+    {"name": "Fonte 600W", "price_brl": 350, "url": "https://link.amazon/B05cCh7sg"},
+    {"name": "Fonte 650W Cooler Master", "price_brl": 330, "url": "https://link.amazon/B09CF2sla"},
+    {"name": "Fonte 750W MSI", "price_brl": 630, "url": "https://link.amazon/B05NTBJua"},
+    {"name": "Fonte 850W MSI", "price_brl": 750, "url": "https://link.amazon/B04fUqSfK"},
+    {"name": "Fonte 1000W", "price_brl": 822, "url": "https://link.amazon/B0hooYVtk"},
+    {"name": "Fonte 1200W Corsair", "price_brl": 1600, "url": "https://link.amazon/B0fbEp4g6"},
 ]
 
 AMAZON_SSD_PRODUCTS = [
@@ -128,7 +144,7 @@ AMAZON_GPU_AMD_PRODUCTS = [
     {"name": "AMD RX 6650", "price_brl": 35000, "url": "https://link.amazon/B041Z3XAd"},
     {"name": "AMD RX 6800", "price_brl": 4800, "url": "https://link.amazon/B00aTqYyJ"},
     {"name": "AMD RX 6950", "price_brl": 6300, "url": "https://link.amazon/B05MpowxH"},
-    {"name": "AMD RX 7600", "price_brl": 3000, "url": "https://link.amazon/B07dKrHDF"},
+    {"name": "AMD RX 7600", "price_brl": 2300, "url": "https://link.amazon/B03PKZV53"},
     {"name": "AMD RX 7700 XT", "price_brl": 5600, "url": "https://link.amazon/B02ZqGgvz"},
     {"name": "AMD RX 7800", "price_brl": 8900, "url": "https://link.amazon/B04SvMwce"},
     {"name": "AMD RX 7900", "price_brl": 7900, "url": "https://link.amazon/B08v3Clzp"},
@@ -174,6 +190,7 @@ AMAZON_CPU_INTEL_PRODUCTS = [
 AMAZON_PRODUCTS_BY_CATEGORY = {
     "Memoria RAM": AMAZON_RAM_PRODUCTS,
     "Cooler": AMAZON_COOLER_PRODUCTS,
+    "Fonte": AMAZON_PSU_PRODUCTS,
     "SSD": AMAZON_SSD_PRODUCTS,
     "Placa Mae AMD": AMAZON_MOTHERBOARD_AMD_PRODUCTS,
     "Placa Mae Intel": AMAZON_MOTHERBOARD_INTEL_PRODUCTS,
@@ -189,6 +206,142 @@ def format_brl_from_number(value):
         return "Preco nao informado"
     formatted = f"{value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
     return f"R$ {formatted}"
+
+
+BUILD_CATEGORY_TO_AMAZON_CATEGORIES = {
+    "CPU": ("Processador AMD", "Processador Intel"),
+    "GPU": ("Placa de Video NVIDIA", "Placa de Video AMD RX"),
+    "RAM": ("Memoria RAM",),
+    "Armazenamento": ("SSD",),
+    "Placa-Mae": ("Placa Mae AMD", "Placa Mae Intel"),
+    "Cooler": ("Cooler",),
+    "Fonte": ("Fonte",),
+}
+
+
+def _normalized_tokens(value):
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(character for character in text if not unicodedata.combining(character))
+    text = text.lower().replace("geforce", "nvidia").replace("radeon", "amd")
+    tokens = set(re.findall(r"[a-z0-9]+", text))
+    tokens.update(re.findall(r"\b(\d{3,4})\s*w\b", text))
+    return tokens
+
+
+def _model_tokens(tokens):
+    has_cpu_or_gpu_model_context = bool(
+        tokens & {"ryzen", "core", "intel", "rtx", "gtx", "rx", "radeon", "nvidia"}
+        or any(re.fullmatch(r"i[3579]", token) for token in tokens)
+    )
+    if not has_cpu_or_gpu_model_context:
+        return set()
+
+    ignored = {"1", "2", "3", "4", "5", "8", "16", "32", "64", "128", "240", "280", "360"}
+    model_tokens = set()
+    for token in tokens:
+        if token in ignored:
+            continue
+        if re.fullmatch(r"i[3579]", token) or re.fullmatch(r"r[3579]", token):
+            model_tokens.add(token)
+            continue
+        match = re.fullmatch(r"(\d{4,5})(?:[a-z]+)?", token)
+        if match:
+            model_tokens.add(match.group(1))
+    return model_tokens
+
+
+def _exact_variant_tokens(tokens):
+    has_cpu_or_gpu_model_context = bool(
+        tokens & {"ryzen", "core", "intel", "rtx", "gtx", "rx", "radeon", "nvidia"}
+        or any(re.fullmatch(r"i[3579]", token) for token in tokens)
+    )
+    if not has_cpu_or_gpu_model_context:
+        return set()
+
+    return {
+        token
+        for token in tokens
+        if re.fullmatch(r"\d{4,5}[a-z]+", token)
+    }
+
+
+def _amazon_match_score(component_name, product_name):
+    component_tokens = _normalized_tokens(component_name)
+    product_tokens = _normalized_tokens(product_name)
+    if not component_tokens or not product_tokens:
+        return 0
+
+    is_ram_context = bool(component_tokens & {"ram", "ddr4", "ddr5", "gb"})
+    component_model_tokens = _model_tokens(component_tokens)
+    product_model_tokens = _model_tokens(product_tokens)
+    if not is_ram_context and component_model_tokens and not component_model_tokens <= product_model_tokens:
+        return 0
+
+    gpu_variant_tokens = {"ti", "super", "xt"}
+    if component_tokens & {"rtx", "gtx", "rx", "radeon", "nvidia"}:
+        gpu_model_numbers = {
+            token for token in component_tokens
+            if token.isdigit() and len(token) >= 3
+        }
+        if gpu_model_numbers and not gpu_model_numbers <= product_tokens:
+            return 0
+        if (component_tokens & gpu_variant_tokens) != (product_tokens & gpu_variant_tokens):
+            return 0
+
+    exact_variants = _exact_variant_tokens(component_tokens)
+    if exact_variants:
+        matched_exact = exact_variants & product_tokens
+        if matched_exact:
+            score_bonus = 30 * len(matched_exact)
+        else:
+            score_bonus = -25 * len(exact_variants)
+    else:
+        score_bonus = 0
+
+    overlap = len(component_tokens & product_tokens)
+    score = overlap * 10 + score_bonus
+    if is_ram_context:
+        capacity_tokens = {"8", "16", "32", "64", "128"} & component_tokens
+        if capacity_tokens and not capacity_tokens & product_tokens:
+            return 0
+        if capacity_tokens:
+            score += 12
+        important_tokens = {token for token in component_tokens if token in {"ddr4", "ddr5"}}
+    else:
+        important_tokens = {
+            token for token in component_tokens
+            if token.isdigit() or token in {"rtx", "rx", "ti", "super", "xt", "ddr4", "ddr5", "pcie"}
+        }
+    missing_important = important_tokens - product_tokens
+    score -= len(missing_important) * 8
+
+    component_text = " ".join(sorted(component_tokens))
+    product_text = " ".join(sorted(product_tokens))
+    if component_text and component_text in product_text:
+        score += 25
+
+    return score
+
+
+def find_amazon_offer(component_name, build_category=None):
+    categories = BUILD_CATEGORY_TO_AMAZON_CATEGORIES.get(build_category)
+    if build_category is not None and categories is None:
+        return None
+    if not categories:
+        return None
+
+    candidates = []
+    for category in categories:
+        for product in AMAZON_PRODUCTS_BY_CATEGORY.get(category, []):
+            score = _amazon_match_score(component_name, product.get("name"))
+            if score > 0:
+                candidates.append((score, product))
+
+    if not candidates:
+        return None
+
+    score, product = max(candidates, key=lambda item: item[0])
+    return product if score >= 18 else None
 
 
 def amazon_ram_context(user_message):

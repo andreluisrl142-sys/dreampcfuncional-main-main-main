@@ -19,7 +19,13 @@ from pichau_api import (
     get_pichau_config_status,
     search_pichau_products,
 )
-from amazon_ram_products import AMAZON_PRODUCTS_BY_CATEGORY, AMAZON_RAM_PRODUCTS, amazon_ram_context
+from amazon_ram_products import (
+    AMAZON_PRODUCTS_BY_CATEGORY,
+    AMAZON_RAM_PRODUCTS,
+    amazon_ram_context,
+    find_amazon_offer,
+    format_brl_from_number,
+)
 from simulations import build_simulation_report
 from rag import knowledge_base, summarize_context as summarize_rag_context
 from conversation_memory import (
@@ -84,7 +90,7 @@ def get_model_settings():
 
     default_provider = "openrouter" if os.getenv("OPENROUTER_API_KEY") else "groq"
     provider = (os.getenv("LLM_PROVIDER") or default_provider).strip().lower()
-    timeout_seconds = int((os.getenv("LLM_TIMEOUT_SECONDS") or "20").strip())
+    timeout_seconds = int((os.getenv("LLM_TIMEOUT_SECONDS") or "10").strip())
     if provider == "openrouter":
         return {
             "provider": provider,
@@ -191,6 +197,7 @@ def build_local_fallback_answer(simulation_report):
     build = build_options[0]
     parts = build.get("parts") or {}
     prices = build.get("prices") or {}
+    part_details = build.get("part_details") or build.get("_raw_parts") or {}
     simulations = build.get("simulations") or {}
 
     rule_errors = build.get("rule_errors") or []
@@ -210,6 +217,23 @@ def build_local_fallback_answer(simulation_report):
         "Placa-Mae": "Placa-mae",
         "Fonte": "Fonte",
     }
+
+    def amazon_lookup_name(display_name, category, item):
+        bits = [display_name]
+        if category == "RAM":
+            if item.get("capacity_gb"):
+                bits.append(f"{item['capacity_gb']} GB")
+            if item.get("ram_type"):
+                bits.append(str(item["ram_type"]))
+            if item.get("ram_speed_mhz"):
+                bits.append(f"{item['ram_speed_mhz']}MHz")
+        elif category == "Armazenamento":
+            capacity = item.get("capacity_gb")
+            if capacity:
+                bits.append("1 TB" if capacity == 1000 else f"{capacity} GB")
+            if item.get("pcie_gen"):
+                bits.append(f"PCIe {item['pcie_gen']}")
+        return " ".join(str(bit) for bit in bits if bit)
 
     psu = simulations.get("psu") or {}
     cpu_board = simulations.get("cpu_motherboard") or {}
@@ -241,6 +265,9 @@ def build_local_fallback_answer(simulation_report):
         ("Placa-Mae", "PLACA MAE"),
         ("Fonte", "FONTE"),
     )
+    amazon_total = build.get("amazon_known_total_brl")
+    amazon_offers = build.get("amazon_offers") or {}
+
     for category, title in component_order:
         if category == "GPU" and build.get("integrated_graphics"):
             name = f"Video integrado do processador ({build['integrated_graphics']})"
@@ -249,11 +276,40 @@ def build_local_fallback_answer(simulation_report):
             name = parts.get(category) or "Nao disponivel"
             price = prices.get(category) or "Nao disponivel"
         lines.append(f"{title}: {name}")
-        lines.append(f"Preco: {price}")
+
+        raw_item = part_details.get(category) or {}
+        if category == "RAM":
+            ram_type = raw_item.get("ram_type")
+            ram_speed = raw_item.get("ram_speed_mhz")
+            if ram_type:
+                lines.append(f"Padrao da RAM: {ram_type}")
+            if ram_speed is not None:
+                lines.append(f"Frequencia da RAM: {ram_speed}MHz")
+        elif category == "Placa-Mae":
+            board_text = f"{raw_item.get('name', '')} {raw_item.get('type', '')}".upper()
+            board_ram_type = raw_item.get("ram_type")
+            if not board_ram_type:
+                match = re.search(r"\bDDR[45]\b", board_text)
+                board_ram_type = match.group(0) if match else None
+            if board_ram_type:
+                lines.append(f"Padrao da placa-mae: {board_ram_type}")
+
+        amazon_offer = amazon_offers.get(category) or find_amazon_offer(amazon_lookup_name(name, category, raw_item), category)
+        if amazon_offer and amazon_offer.get("price_brl") is not None:
+            lines.append(f"Preco real Amazon: {format_brl_from_number(amazon_offer['price_brl'])}")
+        elif price != "Nao disponivel":
+            usd_price = re.sub(r"\s*\(R\$.*\)$", "", price)
+            lines.append(f"Preco estimado em USD: {usd_price}")
+        if amazon_offer and amazon_offer.get("url"):
+            lines.append(f"Link de compra: {amazon_offer['url']}")
+        if amazon_offer and amazon_offer.get("note"):
+            lines.append(f"Observacao: {amazon_offer['note']}")
         lines.append("")
 
-    if build.get("total_usd") is not None:
-        lines.append(f"Total aproximado: US$ {build['total_usd']} ({format_brl(build['total_usd'])})")
+    if amazon_total:
+        lines.append(f"Subtotal Amazon encontrado: {format_brl_from_number(amazon_total)}")
+    elif build.get("total_usd") is not None:
+        lines.append(f"Total estimado em USD: US$ {build['total_usd']}")
     else:
         lines.append("Total aproximado: Nao disponivel")
 
@@ -514,7 +570,7 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "Preco: US$ ... | R$ ...\n\n"
         "Total aproximado: ...\n"
         "Simulacao DreamPC: CPU/placa-mae ..., RAM ..., SSD ..., fonte/consumo ..., gargalo ...\n\n"
-        "Mostre cada preco em USD e em BRL usando exclusivamente a cotacao fixa informada pelo backend: US$ 1 = R$ 5,19.\n\n"
+        "Mostre cada preco em USD e a conversao em BRL usando exclusivamente a cotacao fixa informada pelo backend.\n\n"
         "Depois explique brevemente por que escolheu o processador, por que escolheu a placa de video, se a configuracao e adequada ao jogo informado e quais sao as possiveis limitacoes.\n\n"
         "Se nenhuma configuracao couber no orcamento, apresente a configuracao compativel de menor custo calculada no contexto, informe o total e diga objetivamente quanto ela excede o limite. "
         "Nunca recuse a montagem apenas porque nenhuma opcao cabe exatamente no orcamento. "
@@ -542,10 +598,10 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "- Nunca cite marcas ou SKUs de fonte, placa-mae ou qualquer outro componente se eles nao estiverem explicitamente listados no contexto recebido.\n"
         "- Nunca exponha campos internos crus como socket=AM5, consumo_w=170, score=495, preco_usd=699.0 ou formato chave=valor na resposta final.\n"
         "- Converta sempre os dados tecnicos internos em linguagem natural e legivel para o usuario.\n"
-        "- Os valores de origem estao em USD e devem ser exibidos tambem em BRL pela cotacao fixa de 5,19.\n"
+        "- Os valores de origem estao em USD e devem ser exibidos tambem em BRL pela cotacao fixa do backend.\n"
         "- A mesma conversao deve ser aplicada aos valores vindos da Newegg.\n"
         "- Diferencie claramente os valores em USD dos valores convertidos para BRL.\n"
-        "- Use somente a cotacao fixa de US$ 1 = R$ 5,16 fornecida pelo backend; nao use outra cotacao.\n"
+        "- Use somente a cotacao fixa fornecida pelo backend; nao use outra cotacao.\n"
         "- Se a soma das pecas ultrapassar claramente o orcamento informado, apresente a opcao compativel de menor custo como referencia, marque claramente que ela excede o limite e informe a diferenca.\n"
         "- Nunca responda que nao consegue montar uma configuracao por causa do catalogo; mostre a opcao compativel mais proxima e os ajustes disponiveis no proprio contexto.\n"
         "- Nunca cite pecas ou precos que nao estejam explicitamente presentes no contexto enviado pelo backend.\n"
@@ -556,7 +612,7 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "- NUNCA utilize o termo 'catalogo local' na resposta final, nem entre parenteses, nem em observacoes, nem antes ou depois do nome do produto.\n"
         "- Identifique a origem do preco (catalogo ou Newegg) apenas se houver conflito ou de forma discreta na observacao.\n"
         "- Identifique a origem do preco apenas se houver conflito.\n"
-        "- Se quiser mencionar reais, diga apenas que seria necessario converter depois.\n"
+        "- Quando houver preco real Amazon em BRL, mostre esse valor sem converter de USD.\n"
         "- Em perguntas sobre preco de uma unica peca, adote tom natural de especialista amigavel, sem cara de relatorio ou catalogo.\n"
         "- Em perguntas sobre preco de uma unica peca, use formato simples: 'Memoria RAM: ...', 'Preco no catalogo: ...', 'Preco na Newegg: ...' quando houver dado.\n"
         "- Em perguntas sobre preco de uma unica peca, nunca escreva 'Processador:' a menos que a peca seja realmente uma CPU.\n"
@@ -603,6 +659,10 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "- Trate itens recuperados como candidatos do backend, nunca como escolhas feitas pelo usuario.\n"
         "- Valide socket, RAM, PCIe, VRM, consumo, fonte, conectores, refrigeracao e espaco fisico quando aplicavel.\n"
         "- Precos de origem estao em USD; converta para BRL somente pela cotacao fixa recebida.\n"
+        "- Quando o contexto trouxer preco real da Amazon em BRL e link de afiliado, mostre esses dados logo abaixo do componente.\n"
+        "- Se nao houver preco real da Amazon ou link de afiliado para uma peca, simplesmente nao cite esse campo; nunca escreva que preco em BRL ou link de afiliado nao esta disponivel.\n"
+        "- Para RAM, repasse exatamente o padrao DDR4 ou DDR5 e a frequencia cadastrada; nao invente frequencias que nao estejam no componente recebido.\n"
+        "- Para placa-mae LGA1700, confira se a versao DDR4/DDR5 da placa bate com a RAM selecionada; B760 DDR4 nao aceita RAM DDR5 e B760 DDR5 nao aceita RAM DDR4.\n"
         "- Para uma peca unica, responda com conclusao, preco disponivel, compatibilidade e recomendacao pratica.\n"
         "- Para montagem, entregue uma unica build com PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE e FONTE.\n"
         "- Para orcamento perto de R$ 5.000 com pedido de RTX/NVIDIA, recomende somente RTX 3050, RTX 3060, RTX 4060 ou RTX 5060 de 8 GB se estiverem no contexto; nao use RTX 2070, RTX 4070, RTX 4080, RTX 5070 ou RTX 5080 nesse orcamento.\n"
@@ -610,7 +670,7 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "- Coloque o preco logo abaixo de cada componente e inclua total e uma linha Simulacao DreamPC.\n"
         "- Se nenhuma build couber, mostre a compativel de menor custo e informe quanto excede o limite.\n"
         "- Se faltar item compativel, escreva Nao disponivel; nunca complete com produto externo.\n"
-        "- Nunca mencione catalogo, banco de dados ou lista interna ao usuario. Se faltar preco, diga apenas Preco: Nao disponivel.\n"
+        "- Nunca mencione catalogo, banco de dados ou lista interna ao usuario. Se faltar preco de origem em USD, diga apenas Preco: Nao disponivel; se faltar preco real Amazon ou link de afiliado, omita o campo.\n"
         "- Nunca deduza barramento pela quantidade de VRAM, slots pelo chipset ou percentuais de gargalo por score interno.\n"
         "- Se uma especificacao nao estiver no contexto, diga que precisa ser confirmada; nao complete usando suposicao.\n"
         "- Nao use tabela Markdown, titulos com #, campos crus chave=valor ou texto em bloco unico.\n"
@@ -633,12 +693,12 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
                     "As pecas listadas no contexto do backend sao candidatas calculadas, nao indicacoes do usuario. "
                     "Nunca diga que o usuario indicou, escolheu, citou ou ja possui uma GPU/peca a menos que isso apareca literalmente na mensagem do usuario. "
                     "Nunca responda em bloco unico de texto. "
-                    "Todos os precos de origem estao em USD e o backend fornece a conversao para BRL usando US$ 1 = R$ 5,19. "
+                    "Todos os precos de origem estao em USD e o backend fornece a conversao para BRL usando a cotacao fixa configurada. "
                     "Os dados tecnicos recebidos do backend servem para raciocinio interno e nao devem ser copiados no formato bruto chave=valor. "
                     "Transforme esses atributos em explicacoes naturais e limpas para o usuario final. "
                     "Nao use tabelas Markdown, barras verticais de coluna, titulos com #/##/### ou nomes de pecas em negrito. "
                     "Escreva em formato de lista simples com linhas como 'Processador:', 'Placa de video:' e 'Fonte:'. "
-                    "Nunca use 'preco tipico', 'valor medio' ou estimativas fora do contexto. Use apenas a conversao para BRL calculada pelo backend com a cotacao fixa de 5,19. "
+                    "Nunca use 'preco tipico', 'valor medio' ou estimativas fora do contexto. Use apenas a conversao para BRL calculada pelo backend com a cotacao fixa configurada. "
                     "Se a build ficar acima do orcamento informado, nao trate como recomendacao final; proponha ajuste ou diga que nao ha configuracao recomendavel dentro do limite com o catalogo atual. "
                     "Ao montar configuracoes, priorize coerencia tecnica: socket compativel, memoria compativel, SSD alinhado ao pedido, cooler adequado e fonte dimensionada com bom senso. "
                     "Para pedidos de montagem, responda com somente uma build principal, com os rotulos PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE e FONTE, e preco logo abaixo de cada componente. "
@@ -720,9 +780,9 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "top_p": 0.95,
         "presence_penalty": 0.6,
         "frequency_penalty": 0.8,
-        "max_tokens": 650,
+        "max_tokens": 1024,
     }
-    if settings["provider"] == "openrouter" and settings.get("reasoning_enabled") and "deepseek" in model_name.lower():
+    if settings["provider"] == "openrouter" and settings.get("reasoning_enabled"):
         payload["reasoning"] = {"enabled": True}
 
     response_data = request_model_completion(payload, settings)
@@ -730,7 +790,7 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
 
     if not resposta and finish_reason == "length":
         retry_payload = dict(payload)
-        retry_payload["max_tokens"] = 900
+        retry_payload["max_tokens"] = 1024
         retry_instruction = {
             "role": "system",
             "content": "Responda de forma direta, curta e completa. Use no maximo 350 palavras.",
