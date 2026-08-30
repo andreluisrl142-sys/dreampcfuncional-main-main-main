@@ -5,12 +5,17 @@ from simulations import _gaming_build_rule_errors
 
 
 class GamingBuildRuleTests(unittest.TestCase):
-    def _build(self, cpu_price=200, gpu_price=430, ram_capacity=32, gpu_name="GeForce RTX 4070"):
+    def _build(self, cpu_price=1100, gpu_price=2200, ram_capacity=32, gpu_name="GeForce RTX 4070"):
         return {
             "_raw_parts": {
                 "CPU": {"name": "Intel Core i5-14600K", "price": cpu_price},
                 "GPU": {"name": gpu_name, "chipset": gpu_name, "price": gpu_price},
                 "RAM": {"name": "Kit DDR5", "capacity_gb": ram_capacity, "price": 90},
+            },
+            "effective_prices": {
+                "CPU": cpu_price,
+                "GPU": gpu_price,
+                "RAM": 350,
             },
             "_quality_score": 1,
         }
@@ -43,10 +48,10 @@ class GamingBuildRuleTests(unittest.TestCase):
         self.assertIn("Nao gerei a build", answer)
         self.assertIn("32 GB", answer)
 
-    def test_budget_distribution_is_warning_not_hard_error(self):
-        build = self._build(cpu_price=90, gpu_price=430)
+    def test_extreme_cpu_underallocation_is_hard_error(self):
+        build = self._build(cpu_price=500, gpu_price=2200)
         errors = _gaming_build_rule_errors(build, 5000, "monte um pc gamer")
-        self.assertFalse(any("processador precisa representar" in error for error in errors))
+        self.assertTrue(any("processador" in error.lower() and "desequilibrada" in error for error in errors))
 
 
 if __name__ == "__main__":

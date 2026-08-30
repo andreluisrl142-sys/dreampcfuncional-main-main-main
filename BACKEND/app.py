@@ -1,13 +1,17 @@
 import json
 import os
+import queue
 import re
+import threading
+import time
 from urllib import error, request as urllib_request
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 from connection import get_catalog_bundle, rebuild_local_catalog, search_catalog, summarize_bundle, summarize_results
-from pricing import format_brl
+from pricing import format_currency
+from language import detect_response_language
 from newegg_api import (
     NeweggApiError,
     get_newegg_config_status,
@@ -26,7 +30,7 @@ from amazon_ram_products import (
     find_amazon_offer,
     format_brl_from_number,
 )
-from simulations import build_simulation_report
+from simulations import build_simulation_report, simulate_cpu_motherboard_compatibility
 from rag import knowledge_base, summarize_context as summarize_rag_context
 from conversation_memory import (
     bundle_from_memory,
@@ -45,6 +49,32 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRONTEND_DIR = os.path.join(BASE_DIR, "FRONT_END")
+
+
+def get_int_env(names, default, minimum=1, maximum=32768):
+    for name in names:
+        raw_value = (os.getenv(name) or "").strip()
+        if not raw_value:
+            continue
+        try:
+            value = int(raw_value)
+        except ValueError:
+            continue
+        return max(minimum, min(value, maximum))
+    return max(minimum, min(int(default), maximum))
+
+
+def get_float_env(names, default, minimum=0.1, maximum=10.0):
+    for name in names:
+        raw_value = (os.getenv(name) or "").strip()
+        if not raw_value:
+            continue
+        try:
+            value = float(raw_value)
+        except ValueError:
+            continue
+        return max(minimum, min(value, maximum))
+    return max(minimum, min(float(default), maximum))
 
 
 @app.route("/", methods=["GET"])
@@ -90,25 +120,49 @@ def get_model_settings():
 
     default_provider = "openrouter" if os.getenv("OPENROUTER_API_KEY") else "groq"
     provider = (os.getenv("LLM_PROVIDER") or default_provider).strip().lower()
-    timeout_seconds = int((os.getenv("LLM_TIMEOUT_SECONDS") or "10").strip())
+    # urlopen's socket timeout is not a reliable wall-clock deadline. Keep it
+    # below the response budget and enforce the real deadline separately.
+    timeout_seconds = get_float_env(("LLM_TIMEOUT_SECONDS",), 14.0, minimum=1.0, maximum=14.0)
+    response_deadline_seconds = get_float_env(
+        ("RESPONSE_DEADLINE_SECONDS",),
+        15.0,
+        minimum=3.0,
+        maximum=15.0,
+    )
     if provider == "openrouter":
+        max_tokens = get_int_env(("OPENROUTER_MAX_TOKENS", "LLM_MAX_TOKENS"), 8192, minimum=512)
         return {
             "provider": provider,
             "api_key": (os.getenv("OPENROUTER_API_KEY") or "").strip().strip('"').strip("'"),
             "model": (os.getenv("OPENROUTER_MODEL") or "deepseek/deepseek-v4-flash-0731").strip(),
             "url": "https://openrouter.ai/api/v1/chat/completions",
             "timeout_seconds": timeout_seconds,
+            "response_deadline_seconds": response_deadline_seconds,
+            "max_tokens": max_tokens,
+            "retry_max_tokens": get_int_env(
+                ("OPENROUTER_RETRY_MAX_TOKENS", "LLM_RETRY_MAX_TOKENS"),
+                max(max_tokens * 2, 16384),
+                minimum=max_tokens,
+            ),
             "reasoning_enabled": (os.getenv("OPENROUTER_REASONING") or "false").strip().lower() in {"1", "true", "yes", "sim"},
         }
 
     groq_api_key = (os.getenv("GROQ_API_KEY") or "").strip().strip('"').strip("'")
     model_name = (os.getenv("GROQ_MODEL") or "openai/gpt-oss-20b").strip()
+    max_tokens = get_int_env(("GROQ_MAX_TOKENS", "LLM_MAX_TOKENS"), 2048, minimum=512)
     return {
         "provider": "groq",
         "api_key": groq_api_key,
         "model": model_name,
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "timeout_seconds": timeout_seconds,
+        "response_deadline_seconds": response_deadline_seconds,
+        "max_tokens": max_tokens,
+        "retry_max_tokens": get_int_env(
+            ("GROQ_RETRY_MAX_TOKENS", "LLM_RETRY_MAX_TOKENS"),
+            max(max_tokens * 2, 4096),
+            minimum=max_tokens,
+        ),
         "reasoning_enabled": False,
     }
 
@@ -118,6 +172,9 @@ def get_env_config_summary():
     return {
         "provider": settings["provider"],
         "model": settings["model"],
+        "max_tokens": settings["max_tokens"],
+        "retry_max_tokens": settings["retry_max_tokens"],
+        "response_deadline_seconds": settings["response_deadline_seconds"],
         "has_groq_key": bool((os.getenv("GROQ_API_KEY") or "").strip()),
         "has_openrouter_key": bool((os.getenv("OPENROUTER_API_KEY") or "").strip()),
         "has_active_provider_key": bool(settings["api_key"]),
@@ -129,7 +186,7 @@ def is_likely_api_key(provider, api_key):
     return api_key.startswith(expected_prefix)
 
 
-def request_model_completion(payload, settings):
+def request_model_completion(payload, settings, timeout_seconds=None):
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {settings['api_key']}",
@@ -147,13 +204,49 @@ def request_model_completion(payload, settings):
     )
 
     try:
-        with urllib_request.urlopen(req, timeout=settings.get("timeout_seconds", 20)) as response:
+        timeout = timeout_seconds if timeout_seconds is not None else settings.get("timeout_seconds", 14)
+        with urllib_request.urlopen(req, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except error.HTTPError as exc:
         error_body = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"{settings['provider']} HTTP {exc.code}: {error_body}") from exc
     except error.URLError as exc:
         raise RuntimeError(f"Falha ao conectar com a API {settings['provider']}: {exc.reason}") from exc
+
+
+def request_model_completion_with_deadline(payload, settings, timeout_seconds):
+    """Run the provider request behind a true wall-clock deadline.
+
+    urllib's timeout applies to individual socket operations and a slow provider
+    can otherwise keep the Flask request alive much longer than expected.
+    """
+    result_queue = queue.Queue(maxsize=1)
+
+    def worker():
+        try:
+            result_queue.put((True, request_model_completion(payload, settings, timeout_seconds)))
+        except Exception as exc:
+            result_queue.put((False, exc))
+
+    threading.Thread(target=worker, daemon=True, name="dream-pc-llm").start()
+    try:
+        succeeded, value = result_queue.get(timeout=max(0.1, float(timeout_seconds)))
+    except queue.Empty as exc:
+        raise TimeoutError("O provedor de IA excedeu o limite de tempo da resposta.") from exc
+    if not succeeded:
+        raise value
+    return value
+
+
+def response_max_tokens(settings, response_mode):
+    default = 500 if response_mode == "technical_question" else 700
+    configured = get_int_env(
+        ("FAST_RESPONSE_MAX_TOKENS",),
+        default,
+        minimum=128,
+        maximum=1200,
+    )
+    return min(int(settings.get("max_tokens") or configured), configured)
 
 
 def extract_model_answer(response_data):
@@ -189,12 +282,101 @@ def clean_model_answer(answer):
     return cleaned.strip()
 
 
+ENGLISH_STATUSES = {
+    "compativel": "compatible",
+    "nao compativel": "incompatible",
+    "verificar manualmente": "manual verification required",
+    "compativel com limitacao": "compatible with limitations",
+    "nao recomendado": "not recommended",
+    "possivel limitacao da CPU": "possible CPU limitation",
+    "limitado principalmente pela GPU": "primarily GPU-limited",
+    "equilibrado": "balanced",
+}
+
+
+def english_simulation_message(message):
+    message = str(message or "")
+    static_messages = {
+        "Faltam dados de socket para validar CPU e placa-mae com seguranca.":
+            "Socket data is missing, so CPU and motherboard compatibility must be checked manually.",
+        "O armazenamento selecionado nao informa geracao PCIe suficiente para simular compatibilidade.":
+            "The selected storage does not provide enough PCIe-generation data for a safe compatibility check.",
+        "Nao ha tabela de suporte NVMe para esta placa-mae/chipset.":
+            "NVMe support data is unavailable for this motherboard/chipset.",
+        "Faltam dados de tipo de memoria para simular compatibilidade com seguranca.":
+            "Memory-type data is missing, so RAM compatibility must be checked manually.",
+        "CPU ou GPU nao possui score suficiente para calcular gargalo.":
+            "There is not enough CPU or GPU performance data to estimate the bottleneck.",
+    }
+    if message in static_messages:
+        return static_messages[message]
+
+    patterns = (
+        (r"CPU e placa-mae usam o mesmo socket \(([^)]+)\)\.",
+         lambda match: f"The CPU and motherboard use the same socket ({match.group(1)})."),
+        (r"CPU usa socket ([^,]+), mas a placa-mae usa ([^.]+)\. Essa combinacao nao deve ser recomendada\.",
+         lambda match: f"The CPU uses socket {match.group(1)}, while the motherboard uses {match.group(2)}. This combination is incompatible."),
+        (r"SSD NVMe PCIe ([0-9.]+)\.0 opera dentro do suporte PCIe ([0-9.]+)\.0 da placa-mae\.",
+         lambda match: f"The PCIe {match.group(1)}.0 NVMe SSD operates within the motherboard's PCIe {match.group(2)}.0 support."),
+        (r"SSD PCIe ([0-9.]+)\.0 funciona, mas fica limitado ao suporte PCIe ([0-9.]+)\.0 da placa-mae\.",
+         lambda match: f"The PCIe {match.group(1)}.0 SSD works, but will run at the motherboard's PCIe {match.group(2)}.0 limit."),
+        (r"Memoria ([A-Z0-9]+) e coerente com a plataforma desta placa-mae\.",
+         lambda match: f"{match.group(1)} memory is compatible with this motherboard platform."),
+        (r"Memoria ([A-Z0-9]+) nao combina com a plataforma esperada \(([^)]+)\)\.",
+         lambda match: f"{match.group(1)} memory is incompatible with the expected platform ({match.group(2).replace(' ou ', ' or ')})."),
+        (r"Em ([^,]+), a CPU pode limitar altas taxas de quadros em alguns jogos\. O impacto real depende do jogo; nao ha percentual confiavel sem benchmark\.",
+         lambda match: f"At {match.group(1)}, the CPU may limit high frame rates in some games. The real impact depends on the game and requires benchmarks."),
+        (r"Em ([^,]+), a CPU tem margem para esta GPU; o desempenho tende a ser limitado primeiro pela placa de video\. Nao ha indicio para atribuir um percentual fixo de gargalo\.",
+         lambda match: f"At {match.group(1)}, the CPU has enough headroom and performance will generally be limited by the GPU first."),
+        (r"A combinacao e equilibrada para ([^;]+); gargalo nao deve ser expresso como percentual fixo\.",
+         lambda match: f"The combination is balanced for {match.group(1)}; a fixed bottleneck percentage would not be reliable."),
+        (r"Consumo estimado de (\d+)W, mas a fonte nao informa potencia suficiente para validar\.",
+         lambda match: f"Estimated system draw is {match.group(1)}W, but the PSU wattage is unavailable for validation."),
+        (r"Consumo estimado de (\d+)W; fonte de (\d+)W fica acima da margem recomendada de (\d+)W\.",
+         lambda match: f"Estimated system draw is {match.group(1)}W; the {match.group(2)}W PSU exceeds the recommended {match.group(3)}W target."),
+        (r"Consumo estimado de (\d+)W pede cerca de (\d+)W com margem; fonte de (\d+)W pode ficar apertada\.",
+         lambda match: f"Estimated system draw is {match.group(1)}W and calls for about {match.group(2)}W with headroom; the {match.group(3)}W PSU may be insufficient."),
+    )
+    for pattern, formatter in patterns:
+        match = re.fullmatch(pattern, message)
+        if match:
+            return formatter(match)
+    return message
+
+
+def english_rule_error(error_message):
+    translated = english_simulation_message(error_message)
+    if translated != error_message:
+        return translated
+    replacements = {
+        "A memoria RAM excede o limite de 32 GB para um PC gamer padrao.":
+            "RAM exceeds the 32 GB limit for a standard gaming PC.",
+        "A placa de video nao atende ao pedido explicito por NVIDIA/RTX.":
+            "The graphics card does not satisfy the explicit NVIDIA/RTX request.",
+        "A placa de video nao atende ao pedido explicito por AMD/Radeon.":
+            "The graphics card does not satisfy the explicit AMD/Radeon request.",
+        "O processador nao possui video integrado, apesar desse recurso ter sido solicitado.":
+            "The processor does not include integrated graphics, although that feature was requested.",
+        "CPU e GPU precisam ter preco para validar a distribuicao do orcamento.":
+            "CPU and GPU prices are required to validate the budget allocation.",
+    }
+    if error_message in replacements:
+        return replacements[error_message]
+    return error_message
+
+
 def build_local_fallback_answer(simulation_report):
     build_options = (simulation_report or {}).get("build_options") or []
     if not build_options:
         return ""
 
     build = build_options[0]
+    response_language = (
+        (simulation_report or {}).get("response_language")
+        or build.get("response_language")
+        or "pt"
+    )
+    is_english = response_language == "en"
     parts = build.get("parts") or {}
     prices = build.get("prices") or {}
     part_details = build.get("part_details") or build.get("_raw_parts") or {}
@@ -202,6 +384,13 @@ def build_local_fallback_answer(simulation_report):
 
     rule_errors = build.get("rule_errors") or []
     if rule_errors:
+        if is_english:
+            return "\n".join([
+                "I could not generate the build because the available components violate the build rules:",
+                *(f"- {english_rule_error(rule_error)}" for rule_error in rule_errors),
+                "",
+                "Choose different components or adjust the budget so I can calculate a valid configuration.",
+            ])
         return "\n".join([
             "Nao gerei a build porque os componentes disponiveis nao atendem as regras de montagem:",
             *(f"- {error}" for error in rule_errors),
@@ -241,40 +430,56 @@ def build_local_fallback_answer(simulation_report):
     ssd = simulations.get("ssd") or {}
     bottleneck = simulations.get("bottleneck") or {}
 
-    summary_parts = []
-    if cpu_board.get("status"):
-        summary_parts.append(f"CPU/placa-mae {cpu_board['status']}")
-    if ram.get("status"):
-        summary_parts.append(f"RAM {ram['status']}")
-    if ssd.get("status"):
-        summary_parts.append(f"SSD {ssd['status']}")
-    if psu.get("estimated_power_watts") and psu.get("recommended_watts"):
-        summary_parts.append(
-            f"fonte adequada para consumo estimado de {psu['estimated_power_watts']}W "
-            f"com recomendacao de {psu['recommended_watts']}W"
-        )
-    if bottleneck.get("status"):
-        summary_parts.append(f"gargalo: {bottleneck['status']}")
+    simulation_rows = []
+    simulation_labels = {
+        "cpu_motherboard": "CPU/motherboard" if is_english else "CPU/placa-mae",
+        "ram": "RAM",
+        "ssd": "SSD",
+        "psu": "PSU/power" if is_english else "Fonte/consumo",
+        "bottleneck": "Bottleneck" if is_english else "Gargalo",
+    }
+    for key, result in (
+        ("cpu_motherboard", cpu_board),
+        ("ram", ram),
+        ("ssd", ssd),
+        ("psu", psu),
+        ("bottleneck", bottleneck),
+    ):
+        if not result.get("status"):
+            continue
+        detail = english_simulation_message(result.get("message")) if is_english else result.get("message")
+        status = ENGLISH_STATUSES.get(result["status"], result["status"]) if is_english else result["status"]
+        row = f"- {simulation_labels[key]}: {status}"
+        if detail:
+            row += f". {detail}"
+        simulation_rows.append(row)
 
-    lines = ["Para esse orcamento, eu montaria essa build:", ""]
+    lines = [
+        "For this budget, I would build this gaming PC:" if is_english
+        else "Para esse orcamento, eu montaria essa build:",
+        "",
+    ]
     component_order = (
-        ("CPU", "PROCESSADOR"),
-        ("GPU", "PLACA DE VIDEO"),
+        ("CPU", "PROCESSOR" if is_english else "PROCESSADOR"),
+        ("GPU", "GRAPHICS CARD" if is_english else "PLACA DE VIDEO"),
         ("RAM", "RAM"),
         ("Armazenamento", "SSD"),
-        ("Placa-Mae", "PLACA MAE"),
-        ("Fonte", "FONTE"),
+        ("Placa-Mae", "MOTHERBOARD" if is_english else "PLACA MAE"),
+        ("Cooler", "COOLER / CASE" if is_english else "COOLER / GABINETE"),
+        ("Fonte", "POWER SUPPLY" if is_english else "FONTE"),
     )
-    amazon_total = build.get("amazon_known_total_brl")
     amazon_offers = build.get("amazon_offers") or {}
 
     for category, title in component_order:
         if category == "GPU" and build.get("integrated_graphics"):
-            name = f"Video integrado do processador ({build['integrated_graphics']})"
-            price = "Incluido no processador"
+            name = (
+                f"Processor integrated graphics ({build['integrated_graphics']})"
+                if is_english else f"Video integrado do processador ({build['integrated_graphics']})"
+            )
+            price = "Included with the processor" if is_english else "Incluido no processador"
         else:
-            name = parts.get(category) or "Nao disponivel"
-            price = prices.get(category) or "Nao disponivel"
+            name = parts.get(category) or ("Unavailable" if is_english else "Nao disponivel")
+            price = prices.get(category) or ("Unavailable" if is_english else "Nao disponivel")
         lines.append(f"{title}: {name}")
 
         raw_item = part_details.get(category) or {}
@@ -282,9 +487,9 @@ def build_local_fallback_answer(simulation_report):
             ram_type = raw_item.get("ram_type")
             ram_speed = raw_item.get("ram_speed_mhz")
             if ram_type:
-                lines.append(f"Padrao da RAM: {ram_type}")
+                lines.append(f"RAM type: {ram_type}" if is_english else f"Padrao da RAM: {ram_type}")
             if ram_speed is not None:
-                lines.append(f"Frequencia da RAM: {ram_speed}MHz")
+                lines.append(f"RAM speed: {ram_speed}MHz" if is_english else f"Frequencia da RAM: {ram_speed}MHz")
         elif category == "Placa-Mae":
             board_text = f"{raw_item.get('name', '')} {raw_item.get('type', '')}".upper()
             board_ram_type = raw_item.get("ram_type")
@@ -292,59 +497,165 @@ def build_local_fallback_answer(simulation_report):
                 match = re.search(r"\bDDR[45]\b", board_text)
                 board_ram_type = match.group(0) if match else None
             if board_ram_type:
-                lines.append(f"Padrao da placa-mae: {board_ram_type}")
+                lines.append(
+                    f"Motherboard memory type: {board_ram_type}"
+                    if is_english else f"Padrao da placa-mae: {board_ram_type}"
+                )
 
-        amazon_offer = amazon_offers.get(category) or find_amazon_offer(amazon_lookup_name(name, category, raw_item), category)
+        amazon_offer = None
+        if build.get("currency") != "USD":
+            amazon_offer = amazon_offers.get(category) or find_amazon_offer(
+                amazon_lookup_name(name, category, raw_item), category
+            )
         if amazon_offer and amazon_offer.get("price_brl") is not None:
-            lines.append(f"Preco real Amazon: {format_brl_from_number(amazon_offer['price_brl'])}")
-        elif price != "Nao disponivel":
-            usd_price = re.sub(r"\s*\(R\$.*\)$", "", price)
-            lines.append(f"Preco estimado em USD: {usd_price}")
+            price_label = "Current Amazon price" if is_english else "Preco real Amazon"
+            lines.append(f"{price_label}: {format_brl_from_number(amazon_offer['price_brl'])}")
+        elif price not in {"Nao disponivel", "Unavailable"}:
+            if build.get("currency") == "USD":
+                price_label = "US market price" if is_english else "Preco no mercado americano"
+                lines.append(f"{price_label}: {price}")
+            else:
+                price_label = "Estimated Brazilian retail price" if is_english else "Preco estimado no varejo brasileiro"
+                lines.append(f"{price_label}: {price}")
         if amazon_offer and amazon_offer.get("url"):
-            lines.append(f"Link de compra: {amazon_offer['url']}")
+            lines.append(f"Purchase link: {amazon_offer['url']}" if is_english else f"Link de compra: {amazon_offer['url']}")
+        if category == "Fonte" and name not in {"Nao disponivel", "Unavailable"}:
+            lines.append(
+                "PSU verification: confirm the exact model, electrical protections, connectors, certification, and warranty before buying; wattage and price alone are not enough."
+                if is_english else
+                "Verificacao da fonte: confirme modelo exato, protecoes eletricas, conectores, certificacao e garantia antes da compra; potencia e preco sozinhos nao bastam."
+            )
         if amazon_offer and amazon_offer.get("note"):
-            lines.append(f"Observacao: {amazon_offer['note']}")
+            note = amazon_offer["note"]
+            if is_english and note == "Recomendado usar dual channel 2x8 GB.":
+                note = "A 2x8 GB dual-channel configuration is recommended."
+            lines.append(f"Note: {note}" if is_english else f"Observacao: {note}")
         lines.append("")
 
-    if amazon_total:
-        lines.append(f"Subtotal Amazon encontrado: {format_brl_from_number(amazon_total)}")
-    elif build.get("total_usd") is not None:
-        lines.append(f"Total estimado em USD: US$ {build['total_usd']}")
+    if build.get("total") is not None:
+        if is_english:
+            market_label = "US market" if build.get("currency") == "USD" else "Brazilian market"
+            lines.append(f"Estimated total for the {market_label}: {format_currency(build['total'], build.get('currency'))}")
+        else:
+            market_label = "mercado americano" if build.get("currency") == "USD" else "mercado brasileiro"
+            lines.append(f"Total estimado no {market_label}: {format_currency(build['total'], build.get('currency'))}")
     else:
-        lines.append("Total aproximado: Nao disponivel")
+        lines.append("Estimated total: Unavailable" if is_english else "Total aproximado: Nao disponivel")
 
-    if build.get("budget_excess_brl") is not None:
-        lines.append(f"Orcamento: excede em R$ {build['budget_excess_brl']:.2f}.")
+    if build.get("budget_excess") is not None:
+        excess = format_currency(build["budget_excess"], build.get("currency"))
+        lines.append(f"Budget exceeded by {excess}." if is_english else f"Orcamento: excede em {excess}.")
 
-    if build.get("budget_rules_reason") == "integrated_graphics":
-        lines.append(
-            "Como esta build usa os graficos integrados do processador e nao inclui GPU dedicada, "
-            "a regra de reservar 40% a 50% do orcamento para a placa de video nao se aplica."
-        )
-    elif build.get("budget_rules_status") == "not_applicable":
-        lines.append(
-            "Nao recebi um orcamento, entao montei com base no equilibrio geral. "
-            "Diga um valor se quiser que eu ajuste a proporcao entre CPU e GPU."
-        )
-
-    warnings = build.get("warnings") or []
-    if warnings:
-        lines.append("Avisos:")
-        lines.extend(f"- {warning}" for warning in warnings)
-
-    if summary_parts:
-        lines.append("Simulacao DreamPC: " + "; ".join(summary_parts) + ".")
-
-    lines.append("")
-    lines.append(
-        "Essa configuracao fica bem equilibrada para Full HD e nao forca a fonte, a placa-mae ou a memoria."
-    )
-    if parts.get("GPU") and parts.get("CPU"):
-        lines.append(
-            "Quer que eu ajuste essa build para algum jogo especifico, para NVIDIA/RTX, ou para deixar mais barata?"
-        )
+    if simulation_rows:
+        lines.extend(["", "DreamPC simulation:" if is_english else "Simulacao DreamPC:", *simulation_rows])
 
     return "\n".join(lines).strip()
+
+
+def build_local_vrm_answer(user_message, response_language="pt"):
+    """Answer chipset-only VRM questions without inventing a wattage limit."""
+    normalized = str(user_message or "").lower()
+    if "vrm" not in normalized or not re.search(r"\bh\s*-?\s*610\b", normalized):
+        return ""
+
+    if response_language == "en":
+        return "\n\n".join([
+            "There is no universal 'maximum VRM supported by H610'. H610 is the chipset; VRM capacity is defined by each exact motherboard model.",
+            (
+                "It depends on the power-stage/MOSFET design, effective phases, heatsinks, BIOS power limits, and case airflow. "
+                "A 65 W CPU rating is not a universal electrical limit, because boost power can be higher."
+            ),
+            (
+                "In practice, Core i3 and moderate non-K Core i5 CPUs are the safest matches for basic H610 boards. "
+                "A Core i7 requires validation of the exact board and sustained-load VRM tests; a high-power Core i9/K CPU "
+                "should not be paired with a basic H610 board. Provide the complete motherboard model for a precise assessment."
+            ),
+        ])
+
+    return "\n\n".join([
+        "Nao existe um 'VRM maximo suportado pelo H610' que valha para todas as placas. H610 e o chipset; a capacidade do VRM e definida pelo modelo exato da placa-mae.",
+        (
+            "Ela depende dos MOSFETs ou power stages, das fases efetivas, dos dissipadores, dos limites de potencia da BIOS "
+            "e do fluxo de ar. Os 65 W nominais de uma CPU nao sao um limite eletrico universal, pois o consumo em boost pode ser maior."
+        ),
+        (
+            "Na pratica, Core i3 e Core i5 nao-K de consumo moderado sao as combinacoes mais seguras para uma H610 basica. "
+            "Core i7 exige validar o modelo exato e testes do VRM sob carga; Core i9 ou CPUs K de alto consumo nao sao recomendados "
+            "em H610 basica. Informe o modelo completo da placa-mae para uma avaliacao precisa."
+        ),
+    ])
+
+
+def build_local_technical_answer(user_message, catalog_bundle, response_language="pt"):
+    """Answer CPU/motherboard safety questions without waiting for an LLM."""
+    cpu_items = (catalog_bundle or {}).get("CPU") or []
+    motherboard_items = (catalog_bundle or {}).get("Placa-Mae") or []
+    if not cpu_items or not motherboard_items:
+        return ""
+
+    cpu = cpu_items[0] or {}
+    motherboard = motherboard_items[0] or {}
+    result = simulate_cpu_motherboard_compatibility(cpu, motherboard)
+    if not result:
+        return ""
+
+    normalized = str(user_message or "").lower()
+    asks_about_heat = any(
+        term in normalized
+        for term in (
+            "aquec", "temperatura", "quente", "resfri", "refrigera", "cooling",
+            "vrm", "thermal", "heat", "hot",
+        )
+    )
+    # Leave broader technical questions to the model; this deterministic path
+    # is intentionally scoped to the slow CPU/motherboard compatibility case.
+    if not asks_about_heat and not any(
+        term in normalized for term in ("compativ", "compatib", "bios", "socket")
+    ):
+        return ""
+
+    cpu_name = str(cpu.get("name") or "processador").strip()
+    motherboard_name = str(motherboard.get("name") or "placa-mae").strip()
+    status = str(result.get("status") or "verificar manualmente").upper()
+    message = str(result.get("message") or "").strip()
+
+    if response_language == "en":
+        return "\n\n".join([
+            f"{cpu_name} with {motherboard_name}: {status}.",
+            message,
+            (
+                "The CPU cooler mainly controls CPU temperature. Motherboard heating in this case depends on the VRM, "
+                "its heatsink, configured power limits, and case airflow. Confirm the exact board revision and BIOS support, "
+                "then check sustained-load VRM temperature tests before buying."
+            ),
+        ]).strip()
+
+    return "\n\n".join([
+        f"{cpu_name} com {motherboard_name}: {status}.",
+        message,
+        (
+            "O cooler controla principalmente a temperatura da CPU. O aquecimento da placa-mae depende do VRM, "
+            "dos dissipadores, dos limites de potencia configurados e do fluxo de ar do gabinete. Confirme a revisao "
+            "exata da placa e o suporte de BIOS e verifique testes de temperatura do VRM sob carga continua antes da compra."
+        ),
+    ]).strip()
+
+
+def fast_timeout_fallback(response_mode, user_message, catalog_bundle, simulation_report, response_language):
+    local_vrm_answer = build_local_vrm_answer(user_message, response_language)
+    if local_vrm_answer:
+        return local_vrm_answer
+    if response_mode == "technical_question":
+        local_answer = build_local_technical_answer(user_message, catalog_bundle, response_language)
+        if local_answer:
+            return local_answer
+    if response_mode in {"new_build", "component_change"}:
+        local_answer = build_local_fallback_answer(simulation_report)
+        if local_answer:
+            return local_answer
+    if response_language == "en":
+        return "The external AI service did not finish within 15 seconds. Please try the question again."
+    return "O servico externo de IA nao concluiu em ate 15 segundos. Tente enviar a pergunta novamente."
 
 
 def should_use_local_build_answer(response_mode, simulation_report):
@@ -484,8 +795,16 @@ def build_newegg_keyword(user_message, catalog_bundle):
 
 
 def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=None, response_mode="new_build"):
+    request_started_at = time.monotonic()
     settings = get_model_settings()
     model_name = settings["model"]
+    response_deadline = float(settings.get("response_deadline_seconds") or 15.0)
+    response_language = detect_response_language(mensagem_usuario)
+    language_instruction = (
+        "RESPONSE LANGUAGE: English. Answer entirely in English because the user wrote in English."
+        if response_language == "en"
+        else "IDIOMA DA RESPOSTA: Portugues. Responda integralmente em portugues."
+    )
 
     catalog_results = search_catalog(mensagem_usuario)
     catalog_bundle = catalog_bundle_override or get_catalog_bundle(mensagem_usuario)
@@ -499,41 +818,81 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
     rag_results = knowledge_base.search(mensagem_usuario, limit=4)
     rag_context = summarize_rag_context(rag_results)
     intel_result = None
-    try:
-        intel_result = fetch_intel_specifications(mensagem_usuario, catalog_bundle)
-    except Exception:
-        intel_result = None
-    intel_context = summarize_intel_context(intel_result)
     amd_result = None
-    try:
-        amd_result = fetch_amd_specifications(mensagem_usuario, catalog_bundle)
-    except Exception:
-        amd_result = None
-    amd_context = summarize_amd_context(amd_result)
     newegg_result = None
     newegg_keyword = None
     newegg_status = get_newegg_config_status()
-    amazon_context = amazon_ram_context(mensagem_usuario)
+
+    # These paths are fully deterministic and should never wait on product or
+    # model APIs. Builds and common CPU/motherboard questions now return here.
+    resposta = build_local_vrm_answer(mensagem_usuario, response_language)
+    if resposta:
+        return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
+
+    if response_mode == "technical_question":
+        resposta = build_local_technical_answer(mensagem_usuario, catalog_bundle, response_language)
+        if resposta:
+            return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
+
+    if should_use_local_build_answer(response_mode, simulation_report):
+        resposta = build_local_fallback_answer(simulation_report)
+        return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
+
+    # Live specifications are optional enrichment. Give them only a small part
+    # of the total response budget so an unavailable site cannot stall chat.
+    remaining = response_deadline - (time.monotonic() - request_started_at)
+    specification_timeout = min(1.0, max(0.2, remaining / 4.0))
+    if remaining > 1.5:
+        try:
+            intel_result = fetch_intel_specifications(
+                mensagem_usuario,
+                catalog_bundle,
+                timeout=specification_timeout,
+            )
+        except Exception:
+            intel_result = None
+        try:
+            amd_result = fetch_amd_specifications(
+                mensagem_usuario,
+                catalog_bundle,
+                timeout=specification_timeout,
+            )
+        except Exception:
+            amd_result = None
+    intel_context = summarize_intel_context(intel_result)
+    amd_context = summarize_amd_context(amd_result)
+    market = (catalog_bundle.get("_meta") or {}).get("market") or "BR"
+    amazon_context = (
+        amazon_ram_context(mensagem_usuario)
+        if market == "BR"
+        else "Mercado selecionado: Estados Unidos. Nao use ofertas brasileiras da Amazon nesta resposta."
+    )
     newegg_context = (
-        "Integracao com Newegg nao configurada no momento. "
-        f"Variaveis ausentes: {', '.join(newegg_status['missing'])}. "
-        "Responda usando o catalogo local e deixe claro quando os precos forem apenas do catalogo interno."
+        "Mercado selecionado: Brasil. Nao misture precos da Newegg/EUA com valores em BRL."
+        if market == "BR"
+        else (
+            "Integracao com Newegg nao configurada no momento. "
+            f"Variaveis ausentes: {', '.join(newegg_status['missing'])}. "
+            "Responda usando as referencias em USD disponiveis."
+        )
     )
 
-    if is_newegg_configured():
+    if market == "US" and is_newegg_configured():
         try:
             newegg_keyword = build_newegg_keyword(mensagem_usuario, catalog_bundle)
-            newegg_result = search_newegg_products(newegg_keyword, country="USA", limit=5)
+            remaining = response_deadline - (time.monotonic() - request_started_at)
+            newegg_result = search_newegg_products(
+                newegg_keyword,
+                country="USA",
+                limit=5,
+                timeout=min(1.0, max(0.2, remaining / 3.0)),
+            )
             newegg_context = summarize_newegg_products(newegg_result)
         except Exception as exc:
             newegg_context = (
                 "A consulta de precos na Newegg falhou nesta tentativa. "
                 f"Detalhe tecnico: {exc}"
             )
-
-    if should_use_local_build_answer(response_mode, simulation_report):
-        resposta = build_local_fallback_answer(simulation_report)
-        return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
 
     response_format = (
         "Seu objetivo nao e apenas citar pecas. Converse com o usuario como um consultor de hardware.\n\n"
@@ -569,7 +928,12 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "FONTE: nome da fonte\n"
         "Preco: US$ ... | R$ ...\n\n"
         "Total aproximado: ...\n"
-        "Simulacao DreamPC: CPU/placa-mae ..., RAM ..., SSD ..., fonte/consumo ..., gargalo ...\n\n"
+        "Simulacao DreamPC:\n"
+        "- CPU/placa-mae: ...\n"
+        "- RAM: ...\n"
+        "- SSD: ...\n"
+        "- Fonte/consumo: ...\n"
+        "- Gargalo: ...\n\n"
         "Mostre cada preco em USD e a conversao em BRL usando exclusivamente a cotacao fixa informada pelo backend.\n\n"
         "Depois explique brevemente por que escolheu o processador, por que escolheu a placa de video, se a configuracao e adequada ao jogo informado e quais sao as possiveis limitacoes.\n\n"
         "Se nenhuma configuracao couber no orcamento, apresente a configuracao compativel de menor custo calculada no contexto, informe o total e diga objetivamente quanto ela excede o limite. "
@@ -605,7 +969,8 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "- Se a soma das pecas ultrapassar claramente o orcamento informado, apresente a opcao compativel de menor custo como referencia, marque claramente que ela excede o limite e informe a diferenca.\n"
         "- Nunca responda que nao consegue montar uma configuracao por causa do catalogo; mostre a opcao compativel mais proxima e os ajustes disponiveis no proprio contexto.\n"
         "- Nunca cite pecas ou precos que nao estejam explicitamente presentes no contexto enviado pelo backend.\n"
-        "- Ao apresentar a build, inclua uma linha 'Simulacao DreamPC' citando compatibilidade CPU/placa-mae, RAM, SSD, fonte/consumo e gargalo.\n"
+        "- Ao apresentar a build, mostre 'Simulacao DreamPC' com CPU/placa-mae, RAM, SSD, fonte/consumo e gargalo em linhas separadas.\n"
+        "- Nao mostre os percentuais internos de distribuicao do orcamento na resposta final.\n"
         "- Use a primeira build calculada no contexto de simulacao como prioridade. Nao crie builds fora dessas opcoes quando elas estiverem disponiveis.\n"
         "- Se a build calculada vier com Placa-mae: Nao disponivel, nao invente chipset/modelo para completar. Diga que nao ha placa-mae compativel no catalogo para aquele processador e ofereca trocar CPU ou adicionar uma placa-mae compativel ao catalogo.\n"
         "- Se citar preco, deixe claro se ele veio do catalogo local ou da Newegg.\n"
@@ -652,22 +1017,34 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
     # dados recuperados pelo RAG, catalogo e simulacao.
     response_format = (
         "REGRAS DE RESPOSTA:\n"
-        "- Atue como consultor de hardware, em portugues natural e direto.\n"
+        "- Atue como consultor de hardware, usando exclusivamente o idioma detectado na mensagem do usuario.\n"
         "- Use somente produtos, nomes, especificacoes e precos presentes nos contextos recebidos.\n"
         "- Nao invente SKU, marca, produto, preco ou alegacao de disponibilidade.\n"
         "- Respeite orcamento, marca solicitada e pecas que o usuario disser literalmente que possui.\n"
         "- Trate itens recuperados como candidatos do backend, nunca como escolhas feitas pelo usuario.\n"
         "- Valide socket, RAM, PCIe, VRM, consumo, fonte, conectores, refrigeracao e espaco fisico quando aplicavel.\n"
-        "- Precos de origem estao em USD; converta para BRL somente pela cotacao fixa recebida.\n"
+        "- Respeite a moeda e o mercado detectados pelo backend: USD usa referencias dos EUA; BRL usa ofertas locais e estimativa com fator Brasil somente quando faltar preco local.\n"
+        "- Nunca apresente conversao cambial direta como se fosse preco final de varejo brasileiro.\n"
         "- Quando o contexto trouxer preco real da Amazon em BRL e link de afiliado, mostre esses dados logo abaixo do componente.\n"
+        "- Para fontes no mercado BRL, use somente as opcoes fixas recebidas no contexto, dimensione primeiro a potencia e sempre mostre o link de compra cadastrado.\n"
+        "- Nunca aprove uma fonte apenas pela potencia e pelo preco; exija confirmacao do modelo exato, protecoes eletricas, conectores, certificacao e garantia.\n"
+        "- Se o nome de uma fonte nao informar marca, preserve o nome generico e nunca atribua uma marca por suposicao.\n"
         "- Se nao houver preco real da Amazon ou link de afiliado para uma peca, simplesmente nao cite esse campo; nunca escreva que preco em BRL ou link de afiliado nao esta disponivel.\n"
         "- Para RAM, repasse exatamente o padrao DDR4 ou DDR5 e a frequencia cadastrada; nao invente frequencias que nao estejam no componente recebido.\n"
+        "- Nunca associe uma oferta de RAM 3200 MHz a um item de 3600 MHz; nome, capacidade, DDR e frequencia precisam corresponder aos dados cadastrados.\n"
+        "- Para Ryzen 5000 em uma nova build AM4, prefira B550 adequada quando ela couber no orcamento.\n"
+        "- Ryzen 5000 com B450 nunca deve ser descrito apenas como compativel: avise que e obrigatorio confirmar a lista de CPUs e a versao minima de BIOS e atualizar antes da instalacao quando necessario.\n"
         "- Para placa-mae LGA1700, confira se a versao DDR4/DDR5 da placa bate com a RAM selecionada; B760 DDR4 nao aceita RAM DDR5 e B760 DDR5 nao aceita RAM DDR4.\n"
         "- Para uma peca unica, responda com conclusao, preco disponivel, compatibilidade e recomendacao pratica.\n"
-        "- Para montagem, entregue uma unica build com PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE e FONTE.\n"
+        "- Se a intencao for technical_question, responda somente a duvida tecnica sobre as pecas citadas; nao monte uma build, nao acrescente GPU, RAM, SSD, cooler ou fonte nao solicitados e nao calcule total.\n"
+        "- Em perguntas sobre aquecimento na placa-mae, diferencie temperatura da CPU de temperatura do VRM e nunca aprove a combinacao apenas porque o socket coincide.\n"
+        "- Para montagem, entregue uma unica build com PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE, COOLER/GABINETE e FONTE.\n"
+        "- Preserve a distribuicao percentual calculada pelo backend e nunca troque por uma GPU que consuma mais de 55% do orcamento.\n"
         "- Para orcamento perto de R$ 5.000 com pedido de RTX/NVIDIA, recomende somente RTX 3050, RTX 3060, RTX 4060 ou RTX 5060 de 8 GB se estiverem no contexto; nao use RTX 2070, RTX 4070, RTX 4080, RTX 5070 ou RTX 5080 nesse orcamento.\n"
         "- Para orcamento perto de R$ 5.000 sem marca NVIDIA obrigatoria, RX 6600, RX 7600 e RX 7600 XT sao alternativas AMD aceitaveis quando estiverem no contexto e couberem no preco.\n"
-        "- Coloque o preco logo abaixo de cada componente e inclua total e uma linha Simulacao DreamPC.\n"
+        "- Coloque o preco logo abaixo de cada componente e inclua o total.\n"
+        "- Mostre a Simulacao DreamPC em um bloco separado, com CPU/placa-mae, RAM, SSD, fonte/consumo e gargalo, cada resultado em sua propria linha.\n"
+        "- Nao exiba percentuais da matriz de distribuicao do orcamento; eles servem apenas para o calculo interno.\n"
         "- Se nenhuma build couber, mostre a compativel de menor custo e informe quanto excede o limite.\n"
         "- Se faltar item compativel, escreva Nao disponivel; nunca complete com produto externo.\n"
         "- Nunca mencione catalogo, banco de dados ou lista interna ao usuario. Se faltar preco de origem em USD, diga apenas Preco: Nao disponivel; se faltar preco real Amazon ou link de afiliado, omita o campo.\n"
@@ -685,25 +1062,25 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
                 "content": (
                     "Voce e um assistente especialista em hardware e montagem de PCs. "
                     "Voce e um assistente especialista em hardware e consultoria tecnica para montagem de PCs de alta performance. "
-                    "Use primeiro os dados do catalogo local enviados pelo backend. "
-                    "Quando houver resultados da Newegg, use-os como segunda fonte para apoiar preco e disponibilidade. "
+                    "Use primeiro os dados de mercado enviados pelo backend. "
+                    "Use resultados da Newegg somente quando o mercado selecionado for os Estados Unidos. "
                     "Nao diga que acessou banco de dados diretamente. "
                     "Se nao houver item suficiente no catalogo, deixe isso claro e responda com cautela. "
                     "Use conhecimento tecnico apenas para explicar compatibilidade, gargalo e limitacoes; nao use conhecimento externo para criar nomes, precos, exemplos de modelos ou pecas fora do contexto enviado.\n"
                     "As pecas listadas no contexto do backend sao candidatas calculadas, nao indicacoes do usuario. "
                     "Nunca diga que o usuario indicou, escolheu, citou ou ja possui uma GPU/peca a menos que isso apareca literalmente na mensagem do usuario. "
                     "Nunca responda em bloco unico de texto. "
-                    "Todos os precos de origem estao em USD e o backend fornece a conversao para BRL usando a cotacao fixa configurada. "
+                    "A moeda e o mercado da resposta sao definidos pelo backend; nao misture BRL e USD. "
                     "Os dados tecnicos recebidos do backend servem para raciocinio interno e nao devem ser copiados no formato bruto chave=valor. "
                     "Transforme esses atributos em explicacoes naturais e limpas para o usuario final. "
                     "Nao use tabelas Markdown, barras verticais de coluna, titulos com #/##/### ou nomes de pecas em negrito. "
                     "Escreva em formato de lista simples com linhas como 'Processador:', 'Placa de video:' e 'Fonte:'. "
-                    "Nunca use 'preco tipico', 'valor medio' ou estimativas fora do contexto. Use apenas a conversao para BRL calculada pelo backend com a cotacao fixa configurada. "
+                    "Nunca use 'preco tipico', 'valor medio' ou estimativas fora do contexto. Em BRL, use o preco local ou a estimativa com fator Brasil calculada pelo backend. "
                     "Se a build ficar acima do orcamento informado, nao trate como recomendacao final; proponha ajuste ou diga que nao ha configuracao recomendavel dentro do limite com o catalogo atual. "
                     "Ao montar configuracoes, priorize coerencia tecnica: socket compativel, memoria compativel, SSD alinhado ao pedido, cooler adequado e fonte dimensionada com bom senso. "
-                    "Para pedidos de montagem, responda com somente uma build principal, com os rotulos PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE e FONTE, e preco logo abaixo de cada componente. "
+                    "Para pedidos de montagem, responda com somente uma build principal, com os rotulos PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE, COOLER/GABINETE e FONTE, e preco logo abaixo de cada componente. "
                     "Para preco de uma unica peca, nao use formato de build; use a categoria correta da peca. Memoria RAM nunca deve ser rotulada como Processador. "
-                    "Use uma linha de Simulacao DreamPC com CPU/placa-mae, RAM, SSD, fonte/consumo e gargalo. "
+                    "Mostre a Simulacao DreamPC em linhas separadas para CPU/placa-mae, RAM, SSD, fonte/consumo e gargalo. Nao exponha os percentuais internos de distribuicao do orcamento. "
                     "Se uma build calculada nao tiver placa-mae compativel, nao invente chipset ou modelo para completar a build. "
                     "Nunca aprove uma combinacao de CPU e placa-mae com sockets diferentes; corrija a peca incompativel usando apenas o catalogo. "
                     "Para pedidos com orcamento maior, nao fique preso a pecas de entrada se o catalogo tiver opcoes superiores. "
@@ -752,10 +1129,16 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
             },
             {
                 "role": "system",
+                "content": language_instruction,
+            },
+            {
+                "role": "system",
                 "content": (
                     f"INTENCAO DA MENSAGEM: {response_mode}. "
-                    "Se a intencao nao for new_build nem component_change, responda somente a pergunta atual "
-                    "usando a build memorizada e nunca gere ou repita uma build completa. "
+                    "Se a intencao for technical_question, responda diretamente a duvida sobre as pecas citadas, "
+                    "priorize as regras tecnicas recuperadas e nunca gere uma build completa. "
+                    "Para outras intencoes que nao sejam new_build nem component_change, responda somente a pergunta atual "
+                    "usando a build memorizada quando ela existir e nunca gere ou repita uma build completa. "
                     "Uma resolucao, jogo ou objetivo informado pelo usuario e contexto adicional, nao pedido de montagem."
                 ),
             },
@@ -780,35 +1163,41 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         "top_p": 0.95,
         "presence_penalty": 0.6,
         "frequency_penalty": 0.8,
-        "max_tokens": 1024,
+        "max_tokens": response_max_tokens(settings, response_mode),
     }
     if settings["provider"] == "openrouter" and settings.get("reasoning_enabled"):
         payload["reasoning"] = {"enabled": True}
 
-    response_data = request_model_completion(payload, settings)
-    resposta, finish_reason = extract_model_answer(response_data)
-
-    if not resposta and finish_reason == "length":
-        retry_payload = dict(payload)
-        retry_payload["max_tokens"] = 1024
-        retry_instruction = {
-            "role": "system",
-            "content": "Responda de forma direta, curta e completa. Use no maximo 350 palavras.",
-        }
-        retry_payload["messages"] = payload["messages"][:-1] + [
-            retry_instruction,
-            payload["messages"][-1],
-        ]
-        response_data = request_model_completion(retry_payload, settings)
-        resposta, finish_reason = extract_model_answer(response_data)
-
-    if not resposta and finish_reason == "length":
-        resposta = build_local_fallback_answer(simulation_report)
+    remaining = response_deadline - (time.monotonic() - request_started_at)
+    model_timeout = min(float(settings.get("timeout_seconds") or 14.0), remaining)
+    if model_timeout <= 0.1:
+        resposta = fast_timeout_fallback(
+            response_mode,
+            mensagem_usuario,
+            catalog_bundle,
+            simulation_report,
+            response_language,
+        )
+    else:
+        try:
+            response_data = request_model_completion_with_deadline(payload, settings, model_timeout)
+            resposta, _finish_reason = extract_model_answer(response_data)
+        except Exception:
+            resposta = fast_timeout_fallback(
+                response_mode,
+                mensagem_usuario,
+                catalog_bundle,
+                simulation_report,
+                response_language,
+            )
 
     if not resposta:
-        raise RuntimeError(
-            f"A API {settings['provider']} nao gerou texto de resposta"
-            + (f" (motivo de termino: {finish_reason})." if finish_reason else ".")
+        resposta = fast_timeout_fallback(
+            response_mode,
+            mensagem_usuario,
+            catalog_bundle,
+            simulation_report,
+            response_language,
         )
 
     resposta = clean_model_answer(resposta)

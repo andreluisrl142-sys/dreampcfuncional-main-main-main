@@ -3,6 +3,9 @@ import threading
 import time
 from collections import OrderedDict
 
+from budgeting import detect_budget
+from pricing import format_currency
+
 
 class ConversationMemory:
     """Memoria curta em processo: guarda estado estruturado, nao o historico."""
@@ -44,8 +47,12 @@ class ConversationMemory:
         build = builds[0]
         meta = catalog_bundle.get("_meta") or {}
         state = {
+            "budget": meta.get("budget"),
+            "budget_currency": meta.get("budget_currency"),
             "budget_brl": meta.get("budget_brl"),
             "parts": build.get("parts") or {},
+            "total": build.get("total"),
+            "currency": build.get("currency"),
             "total_brl": build.get("total_brl"),
             "status": build.get("status"),
             "bundle": {
@@ -83,19 +90,55 @@ class ConversationMemory:
 
 def is_new_build_request(message):
     normalized = str(message or "").lower()
-    return bool(re.search(r"\b(monte|monto|montar|montagem|nova build|outra build|novo pc|pc gamer)\b", normalized))
+    return bool(re.search(
+        r"\b(monte|monto|montar|montagem|nova build|outra build|novo pc|pc gamer|build|biuld|gaming pc|gaming computer|pc build)\b",
+        normalized,
+    ))
 
 
 def is_budget_build_request(message):
+    return detect_budget(message) is not None
+
+
+def is_technical_hardware_question(message):
+    """Identifica quando a pergunta principal e uma validacao, nao um pedido de build."""
     normalized = str(message or "").lower()
-    return bool(
-        re.search(r"\b\d+(?:[.,]\d+)?\s*(?:mil|k)\b", normalized)
-        or re.search(r"\br?\$?\s*\d{4,5}\b", normalized)
+    question_signal = bool(
+        "?" in normalized
+        or re.search(
+            r"\b(qual|quais|quanto|quantos|limite|maximo|máximo|vai|pode|podera|poderá|ira|irá|"
+            r"seria|sera|será|tem|tera|terá|devo|precisa|causa|corre|existe|fica|funciona|"
+            r"suport\w*|aguent\w*|risco|problema)\b",
+            normalized,
+        )
     )
+    if not question_signal:
+        return False
+
+    high_signal_topic = re.search(
+        r"\b(aquec\w*|esquent\w*|temperatur\w*|resfri\w*|refrigera\w*|cooling\w*|vrm|thermal\w*|throttl\w*|"
+        r"bios|uefi|voltag\w*|tensao|tensão|estabil\w*)\b",
+        normalized,
+    )
+    if high_signal_topic:
+        return True
+
+    compatibility_topic = re.search(r"\b(compativ\w*|compatív\w*|funcion\w*|suport\w*|aguent\w*)\b", normalized)
+    explicit_hardware = re.search(
+        r"\b(?:h|b|z|x|a)\d{3}[a-z0-9-]*\b|"
+        r"\bi[3579][ -]?\d{4,5}[a-z]*\b|"
+        r"\bryzen\s+[3579]\s+\d{4}[a-z0-9]*\b|"
+        r"\b(?:rtx|gtx|rx)\s*\d{3,4}\b|"
+        r"\bessas?\s+pecas?\b|\bessas?\s+peças?\b",
+        normalized,
+    )
+    return bool(compatibility_topic and explicit_hardware)
 
 
 def classify_message_intent(message):
     normalized = str(message or "").lower()
+    if is_technical_hardware_question(normalized):
+        return "technical_question"
     if is_new_build_request(normalized):
         return "new_build"
     if is_budget_build_request(normalized):
@@ -132,13 +175,21 @@ def summarize_memory(state):
         "Mantenha esta build como referencia; nao troque componentes silenciosamente.",
         "Se o usuario pedir outra peca, trate como comparacao ou alteracao explicita e explique o impacto.",
     ]
-    if state.get("budget_brl"):
-        lines.append(f"Orcamento anterior: R$ {state['budget_brl']}.")
-    for category in ("CPU", "GPU", "RAM", "Armazenamento", "Placa-Mae", "Fonte"):
+    budget = state.get("budget")
+    budget_currency = state.get("budget_currency") or "BRL"
+    if budget is None:
+        budget = state.get("budget_brl")
+    if budget is not None:
+        lines.append(f"Orcamento anterior: {format_currency(budget, budget_currency)}.")
+    for category in ("CPU", "GPU", "RAM", "Armazenamento", "Placa-Mae", "Cooler", "Fonte"):
         if parts.get(category):
             lines.append(f"{category}: {parts[category]}")
-    if state.get("total_brl") is not None:
-        lines.append(f"Total anterior calculado: R$ {state['total_brl']:.2f}.")
+    total = state.get("total")
+    currency = state.get("currency") or budget_currency
+    if total is None:
+        total = state.get("total_brl")
+    if total is not None:
+        lines.append(f"Total anterior calculado: {format_currency(total, currency)}.")
     return "\n".join(lines)
 
 

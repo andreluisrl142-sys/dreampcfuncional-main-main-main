@@ -6,7 +6,7 @@ AMAZON_RAM_PRODUCTS = [
     {
         "name": "8 GB DDR4 3200",
         "price_brl": 400,
-        "url": "https://link.amazon/B01ACaZZC",
+        "url": "https://link.amazon/B026lVCWg",
         "note": "Recomendado usar dual channel 2x8 GB.",
     },
     {
@@ -225,6 +225,7 @@ def _normalized_tokens(value):
     text = text.lower().replace("geforce", "nvidia").replace("radeon", "amd")
     tokens = set(re.findall(r"[a-z0-9]+", text))
     tokens.update(re.findall(r"\b(\d{3,4})\s*w\b", text))
+    tokens.update(re.findall(r"\b([2-9]\d{3})\s*(?:mhz|mt/s)\b", text))
     return tokens
 
 
@@ -303,6 +304,16 @@ def _amazon_match_score(component_name, product_name):
     if is_ram_context:
         capacity_tokens = {"8", "16", "32", "64", "128"} & component_tokens
         if capacity_tokens and not capacity_tokens & product_tokens:
+            return 0
+        component_speeds = {
+            token for token in component_tokens
+            if token.isdigit() and 2400 <= int(token) <= 9000
+        }
+        product_speeds = {
+            token for token in product_tokens
+            if token.isdigit() and 2400 <= int(token) <= 9000
+        }
+        if component_speeds and component_speeds != product_speeds:
             return 0
         if capacity_tokens:
             score += 12

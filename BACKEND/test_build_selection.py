@@ -1,6 +1,6 @@
 import unittest
 
-from app import build_local_fallback_answer
+from app import build_local_fallback_answer, should_use_local_build_answer
 from connection import _has_price, _rank_candidates
 from simulations import build_simulation_report
 
@@ -59,7 +59,7 @@ class BuildSelectionTests(unittest.TestCase):
             [{"name": "Ryzen 7", "price": 220, "score": 200, "socket": "AM4"}],
             [
                 {"name": "Radeon RX 6700 XT", "price": 425, "score": 500},
-                {"name": "GPU proporcional", "price": 500, "score": 300},
+                {"name": "GPU proporcional", "price": 285, "score": 300},
             ],
             budget=6000,
         )
@@ -67,7 +67,7 @@ class BuildSelectionTests(unittest.TestCase):
         self.assertEqual(build["parts"]["GPU"], "GPU proporcional")
         self.assertEqual(build["budget_rules_status"], "applied")
 
-    def test_without_budget_marks_rules_not_applicable_in_report_and_text(self):
+    def test_without_budget_keeps_rule_status_internal(self):
         bundle = self._complete_bundle(
             [{"name": "Ryzen 7", "price": 220, "score": 200, "socket": "AM4"}],
             [{"name": "Radeon RX 6700 XT", "price": 425, "score": 300}],
@@ -76,7 +76,8 @@ class BuildSelectionTests(unittest.TestCase):
         build = report["build_options"][0]
         answer = build_local_fallback_answer(report)
         self.assertEqual(build["budget_rules_status"], "not_applicable")
-        self.assertIn("Nao recebi um orcamento", answer)
+        self.assertNotIn("Nao recebi um orcamento", answer)
+        self.assertIn("Simulacao DreamPC:", answer)
 
     def test_explicit_nvidia_request_never_selects_amd(self):
         bundle = self._complete_bundle(
@@ -120,7 +121,26 @@ class BuildSelectionTests(unittest.TestCase):
         answer = build_local_fallback_answer(report)
         self.assertTrue(any("CPU sem preco valido" in warning for warning in build["warnings"]))
         self.assertNotIn("Nao consigo calcular uma build confiavel", answer)
-        self.assertIn("Avisos:", answer)
+        self.assertNotIn("Avisos:", answer)
+
+    def test_fallback_shows_simulations_one_per_line_without_budget_percentages(self):
+        bundle = self._complete_bundle(
+            [{"name": "Ryzen 7", "price": 220, "score": 200, "socket": "AM4"}],
+            [{"name": "GPU", "price": 300, "score": 300}],
+        )
+        report = build_simulation_report("monte um pc gamer", bundle)
+        report["build_options"][0].setdefault("warnings", []).append(
+            "A faixa de processador ficou em 25% do orcamento."
+        )
+        answer = build_local_fallback_answer(report)
+
+        self.assertIn("Simulacao DreamPC:\n- CPU/placa-mae:", answer)
+        self.assertIn("\n- RAM:", answer)
+        self.assertIn("\n- SSD:", answer)
+        self.assertIn("\n- Fonte/consumo:", answer)
+        self.assertIn("\n- Gargalo:", answer)
+        self.assertNotIn("A faixa de", answer)
+        self.assertNotIn("Distribuicao do orcamento", answer)
 
     def test_follow_up_mode_does_not_calculate_an_unrelated_build(self):
         bundle = self._complete_bundle(
@@ -131,6 +151,20 @@ class BuildSelectionTests(unittest.TestCase):
         self.assertEqual(report["build_options"], [])
         self.assertEqual(report["simulations"], {})
         self.assertEqual(report["context"], "")
+
+    def test_technical_question_cannot_trigger_strict_build_fallback(self):
+        bundle = self._complete_bundle(
+            [{"name": "Intel Core i5-14400F", "price": 223, "socket": "LGA1700"}],
+            [],
+        )
+        report = build_simulation_report(
+            "H610 com i5-14400F vai aquecer o VRM?",
+            bundle,
+            include_build=False,
+        )
+
+        self.assertEqual(report["build_options"], [])
+        self.assertFalse(should_use_local_build_answer("technical_question", report))
 
     def test_integrated_graphics_build_has_no_discrete_gpu(self):
         bundle = self._complete_bundle(

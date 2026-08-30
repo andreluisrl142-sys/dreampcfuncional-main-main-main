@@ -117,7 +117,7 @@ def _normalize_product(item):
     }
 
 
-def search_newegg_products(keyword, country="USA", limit=10):
+def search_newegg_products(keyword, country="USA", limit=10, timeout=DEFAULT_TIMEOUT):
     if not keyword or not keyword.strip():
         raise NeweggApiError("Informe uma palavra-chave para pesquisar na Newegg.")
 
@@ -135,7 +135,7 @@ def search_newegg_products(keyword, country="USA", limit=10):
             "keyword": keyword.strip(),
             "country": country,
         },
-        timeout=DEFAULT_TIMEOUT,
+        timeout=timeout,
     )
 
     try:

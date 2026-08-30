@@ -126,21 +126,28 @@
             background: #1b263b;
             border-top: 1px solid #415a77;
             display: flex;
-            align-items: center;
+            align-items: flex-end;
             gap: 10px;
         }
 
         .chat-input {
             flex: 1;
             min-width: 0;
+            min-height: 48px;
+            max-height: 144px;
             padding: 12px 18px;
             background: #0f1c2f;
             color: white;
             border: 2px solid #324a62;
             border-radius: 25px;
             font-size: 16px;
+            font-family: inherit;
+            line-height: 20px;
+            resize: none;
+            overflow-y: hidden;
+            box-sizing: border-box;
             outline: none;
-            transition: border-color 0.3s;
+            transition: border-color 0.3s, height 0.12s ease;
         }
 
         .chat-input:focus {
@@ -239,13 +246,15 @@
             </div>
         </div>
         <div class="chat-input-container">
-            <input type="text" class="chat-input" id="chatInput" placeholder="Digite sua mensagem...">
+            <textarea class="chat-input" id="chatInput" rows="1" aria-label="Mensagem" placeholder="Digite sua mensagem..."></textarea>
             <button class="send-button" id="sendButton">Enviar</button>
         </div>
     </div>
 
     <script>
         const LOCAL_BACKEND_URL = 'http://127.0.0.1:5000';
+        const CHAT_TIMEOUT_MS = 15000;
+        const CHAT_INPUT_MAX_HEIGHT = 144;
         const API_URL = (() => {
             const { protocol, origin, hostname, port } = window.location;
             const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost';
@@ -337,6 +346,15 @@
             chatMessages.scrollTop = chatMessages.scrollHeight;
         }
 
+        function resizeChatInput() {
+            chatInput.style.height = 'auto';
+            const nextHeight = Math.min(chatInput.scrollHeight, CHAT_INPUT_MAX_HEIGHT);
+            chatInput.style.height = `${nextHeight}px`;
+            chatInput.style.overflowY = chatInput.scrollHeight > CHAT_INPUT_MAX_HEIGHT
+                ? 'auto'
+                : 'hidden';
+        }
+
         async function sendMessage() {
             const message = chatInput.value.trim();
 
@@ -348,13 +366,17 @@
                 lastHardwareQuery = message;
             }
             chatInput.value = '';
+            resizeChatInput();
             sendButton.disabled = true;
 
             showTyping(true);
+            const controller = new AbortController();
+            const timeoutId = window.setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
 
             try {
                 const response = await fetch(`${API_URL}/chat`, {
                     method: 'POST',
+                    signal: controller.signal,
                     headers: {
                         'Content-Type': 'application/json',
                     },
@@ -378,12 +400,17 @@
                 addMessage(neweggSummary ? `${botReply}\n\n${neweggSummary}` : botReply);
             } catch (error) {
                 showTyping(false);
+                if (error.name === 'AbortError') {
+                    addMessage('A resposta atingiu o limite de 15 segundos. Tente novamente.');
+                    return;
+                }
                 const localHint = API_URL === LOCAL_BACKEND_URL
                     ? ` Abra o site pelo backend em ${LOCAL_BACKEND_URL} ou verifique se ele esta rodando.`
                     : '';
                 addMessage(`Erro ao conectar com o servidor em ${API_URL}.${localHint}`);
                 console.error('Erro:', error);
             } finally {
+                window.clearTimeout(timeoutId);
                 sendButton.disabled = false;
                 chatInput.focus();
             }
@@ -391,11 +418,32 @@
 
         sendButton.addEventListener('click', sendMessage);
 
-        chatInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                sendMessage();
+        chatInput.addEventListener('input', resizeChatInput);
+
+        chatInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (!sendButton.disabled) {
+                    sendMessage();
+                }
             }
         });
+
+        chatInput.addEventListener('paste', () => {
+            window.requestAnimationFrame(resizeChatInput);
+        });
+
+        window.addEventListener('resize', () => {
+            if (chatInput.value) {
+                resizeChatInput();
+            }
+        });
+
+        if (chatInput.value) {
+            resizeChatInput();
+        } else {
+            chatInput.style.height = '48px';
+        }
 
         chatInput.focus();
     </script>

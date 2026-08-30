@@ -5,6 +5,7 @@ from conversation_memory import (
     bundle_from_memory,
     classify_message_intent,
     is_new_build_request,
+    is_technical_hardware_question,
     is_catalog_expansion_request,
     summarize_memory,
 )
@@ -33,8 +34,40 @@ class ConversationMemoryTests(unittest.TestCase):
         self.assertFalse(is_new_build_request("E um i3, vale a pena?"))
         self.assertEqual(classify_message_intent("7 mil?"), "new_build")
         self.assertEqual(classify_message_intent("R$ 7000"), "new_build")
+        self.assertEqual(
+            classify_message_intent("how to biuld a gaming pc whit 1500 us dolars?"),
+            "new_build",
+        )
         self.assertEqual(classify_message_intent("meu objetivo e jogar em 1080p"), "context_update")
         self.assertTrue(is_catalog_expansion_request("quais outros processadores eu posso usar?"))
+
+    def test_technical_question_has_priority_over_build_words(self):
+        query = (
+            "quero montar um pc com essas pecas h610 e intel i5-14400f "
+            "o processador nao vai ter aquecimento na placa mae?"
+        )
+
+        self.assertTrue(is_new_build_request(query))
+        self.assertTrue(is_technical_hardware_question(query))
+        self.assertEqual(classify_message_intent(query), "technical_question")
+        self.assertEqual(
+            classify_message_intent("A H610 e compativel com o i5-14400F?"),
+            "technical_question",
+        )
+        self.assertEqual(
+            classify_message_intent("qual o VRM maximo suportado pela h610"),
+            "technical_question",
+        )
+        self.assertEqual(
+            classify_message_intent(
+                "uma placa mae h610 teria problemas com um processador intel i5-14400f no quesito resfriamento?"
+            ),
+            "technical_question",
+        )
+        self.assertEqual(
+            classify_message_intent("monte um pc gamer de 7 mil com placa B760"),
+            "new_build",
+        )
 
     def test_restores_previous_bundle_without_history(self):
         memory = ConversationMemory()

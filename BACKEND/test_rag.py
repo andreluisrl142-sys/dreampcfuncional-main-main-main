@@ -10,7 +10,7 @@ class KnowledgeBaseTests(unittest.TestCase):
         results = knowledge_base.search("posso colocar memoria DDR5 em placa DDR4?")
 
         self.assertTrue(results)
-        self.assertEqual(results[0]["source"], "compatibilidade.md")
+        self.assertEqual(results[0]["source"], "matriz_compatibilidade_global.md")
         self.assertIn("DDR4", results[0]["content"])
 
     def test_empty_query_has_no_results(self):

@@ -1,7 +1,14 @@
 from itertools import product
 import re
 
-from pricing import USD_TO_BRL_RATE, format_brl, usd_to_brl
+from budgeting import allocation_profile, allocation_ranges
+from language import detect_response_language
+from pricing import (
+    BRAZIL_RETAIL_FACTOR,
+    USD_TO_BRL_RATE,
+    format_currency,
+    usd_to_brl_retail,
+)
 from power import estimate_build_power, infer_gpu_power_watts, recommended_psu_watts
 from amazon_ram_products import find_amazon_offer
 
@@ -46,8 +53,8 @@ MOTHERBOARD_NVME_SUPPORT = {
     "z390": 3,
 }
 
-DISPLAY_CATEGORIES = ("CPU", "GPU", "RAM", "Armazenamento", "Placa-Mae", "Fonte")
-BUILD_CATEGORIES = ("CPU", "Placa-Mae", "RAM", "GPU", "Armazenamento", "Fonte")
+DISPLAY_CATEGORIES = ("CPU", "GPU", "RAM", "Armazenamento", "Placa-Mae", "Cooler", "Fonte")
+BUILD_CATEGORIES = ("CPU", "Placa-Mae", "RAM", "GPU", "Armazenamento", "Cooler", "Fonte")
 
 
 def _first_item(bundle, category):
@@ -159,6 +166,38 @@ def simulate_cpu_motherboard_compatibility(cpu, motherboard):
         }
 
     if cpu_socket == motherboard_socket:
+        cpu_name = _text(cpu, "name")
+        chipset = _chipset_key(motherboard)
+        is_intel_i5_14th = bool(re.search(r"\b(?:intel\s+)?core\s+i5[- ]?14\d{3}[a-z]*\b", cpu_name))
+        if is_intel_i5_14th and chipset == "h610":
+            return {
+                "status": "verificar manualmente",
+                "message": (
+                    "O socket LGA1700 e coerente, mas isso nao confirma a adequacao termica do VRM. "
+                    "Para usar um Core i5 de 14a geracao em H610, confirme no modelo exato o suporte de BIOS, "
+                    "a presenca de dissipacao no VRM, os limites de potencia e testes de temperatura sob carga. "
+                    "Uma H610 nao e automaticamente inadequada, mas tambem nao deve ser aprovada apenas pelo socket."
+                ),
+            }
+        is_ryzen_5000 = bool(re.search(r"\bryzen\s+[3579]\s+5[5-9]\d{2}(?:x3d|gt|xt|x|g)?\b", cpu_name))
+        if is_ryzen_5000 and chipset == "b450":
+            return {
+                "status": "compativel com limitacao",
+                "message": (
+                    "O socket AM4 e compativel, mas placas B450 foram lancadas antes dos Ryzen 5000. "
+                    "E obrigatorio confirmar a lista de CPUs e a versao minima de BIOS do modelo exato; "
+                    "se a BIOS for antiga, atualize-a antes de instalar o processador, ou o PC pode nao iniciar."
+                ),
+            }
+        if is_ryzen_5000 and chipset == "b550":
+            return {
+                "status": "compativel",
+                "message": (
+                    "Ryzen 5000 e B550 usam AM4 e formam uma plataforma adequada. "
+                    "Ainda assim, confirme na lista oficial do fabricante se o modelo exato reconhece esta CPU "
+                    "e qual e a versao minima de BIOS."
+                ),
+            }
         return {
             "status": "compativel",
             "message": f"CPU e placa-mae usam o mesmo socket ({cpu_socket}).",
@@ -198,15 +237,17 @@ def simulate_ssd_compatibility(motherboard, storage):
             "message": "Nao ha tabela de suporte NVMe para esta placa-mae/chipset.",
         }
 
+    ssd_gen_label = f"{float(ssd_gen):.1f}"
+    supported_gen_label = f"{float(supported_gen):.1f}"
     if float(ssd_gen) <= float(supported_gen):
         return {
             "status": "compativel",
-            "message": f"SSD NVMe PCIe {ssd_gen}.0 opera dentro do suporte PCIe {supported_gen}.0 da placa-mae.",
+            "message": f"SSD NVMe PCIe {ssd_gen_label} opera dentro do suporte PCIe {supported_gen_label} da placa-mae.",
         }
 
     return {
         "status": "compativel com limitacao",
-        "message": f"SSD PCIe {ssd_gen}.0 funciona, mas fica limitado ao suporte PCIe {supported_gen}.0 da placa-mae.",
+        "message": f"SSD PCIe {ssd_gen_label} funciona, mas fica limitado ao suporte PCIe {supported_gen_label} da placa-mae.",
     }
 
 
@@ -333,9 +374,26 @@ def _part_name(item):
     return str(_value(item, "name", "Nao disponivel"))
 
 
-def _part_price_text(item):
-    price = _price_value(item)
-    return f"US$ {price:.2f} ({format_brl(price)})" if price is not None else "Nao disponivel"
+def _part_market_price(category, item, currency, amazon_offer=None):
+    if not item:
+        return None, None
+    if currency == "BRL" and amazon_offer and amazon_offer.get("price_brl") is not None:
+        return float(amazon_offer["price_brl"]), "varejo_brl"
+    price_usd = _price_value(item)
+    if price_usd is None:
+        return None, None
+    if currency == "USD":
+        return price_usd, "catalogo_usd"
+    return float(usd_to_brl_retail(price_usd)), "estimativa_brl_fator_brasil"
+
+
+def _part_price_text(value, currency, source=None):
+    if value is None:
+        return "Nao disponivel"
+    formatted = format_currency(value, currency)
+    if source == "estimativa_brl_fator_brasil":
+        return f"{formatted} (estimativa de varejo BR)"
+    return formatted
 
 
 def _amazon_lookup_name(display_name, category, item):
@@ -395,9 +453,7 @@ def _build_candidate(catalog_bundle, index):
 
 
 def _build_candidate_from_items(catalog_bundle, selected_items):
-    parts = {category: selected_items.get(category) for category in BUILD_CATEGORIES}
-    parts["Cooler"] = _first_item(catalog_bundle, "Cooler")
-    return parts
+    return {category: selected_items.get(category) for category in BUILD_CATEGORIES}
 
 
 def _safe_part_details(item):
@@ -493,7 +549,7 @@ def _build_quality_score(parts, simulations):
     return score
 
 
-def _candidate_builds(catalog_bundle, resolution):
+def _candidate_builds(catalog_bundle, resolution, currency="BRL"):
     seen_signatures = set()
     pools = [_candidate_pool(catalog_bundle, category) for category in BUILD_CATEGORIES]
     requested_ram_capacity = (catalog_bundle.get("_meta") or {}).get("requested_ram_capacity")
@@ -517,66 +573,68 @@ def _candidate_builds(catalog_bundle, resolution):
         build_simulations = _simulate_build(parts, resolution)
         total_usd = _build_total_usd(parts)
         amazon_known_total_brl, amazon_offers = _amazon_known_total_brl(parts)
+        effective_prices = {}
+        price_sources = {}
+        for category in DISPLAY_CATEGORIES:
+            item = parts.get(category)
+            if not item:
+                continue
+            value, source = _part_market_price(
+                category,
+                item,
+                currency,
+                amazon_offers.get(category),
+            )
+            effective_prices[category] = value
+            price_sources[category] = source
+        priced_values = list(effective_prices.values())
+        total = round(sum(priced_values), 2) if priced_values and all(value is not None for value in priced_values) else None
         yield {
             "label": "Build 1",
             "status": _build_status(build_simulations),
             "parts": {category: _part_name(item) for category, item in parts.items()},
             "part_details": {category: _safe_part_details(item) for category, item in parts.items()},
-            "prices": {category: _part_price_text(item) for category, item in parts.items()},
+            "prices": {
+                category: _part_price_text(effective_prices.get(category), currency, price_sources.get(category))
+                for category in parts
+            },
+            "effective_prices": effective_prices,
+            "price_sources": price_sources,
             "amazon_known_total_brl": amazon_known_total_brl,
             "amazon_offers": amazon_offers,
             "total_usd": total_usd,
-            "total_brl": float(usd_to_brl(total_usd)) if total_usd is not None else None,
+            "total_brl": total if currency == "BRL" else None,
+            "total": total,
+            "currency": currency,
             "simulations": build_simulations,
             "_raw_parts": parts,
         }
 
 
-def _budget_adjusted_quality(build, budget_brl, user_message):
+def _budget_adjusted_quality(build, budget_amount, user_message, currency="BRL", profile="standard"):
     score = build["_quality_score"]
     raw_parts = build.get("_raw_parts") or {}
     normalized_message = (user_message or "").lower()
 
-    if budget_brl and _is_gaming_build_request(user_message):
-        amazon_known_total = build.get("amazon_known_total_brl")
-        if amazon_known_total:
-            if amazon_known_total > budget_brl:
-                score -= (amazon_known_total - budget_brl) * 4
-            raw_gpu = raw_parts.get("GPU")
-            gpu_offer = (build.get("amazon_offers") or {}).get("GPU")
-            if gpu_offer and gpu_offer.get("price_brl"):
-                gpu_ratio = gpu_offer["price_brl"] / budget_brl
-                if gpu_ratio > 0.55:
-                    score -= (gpu_ratio - 0.55) * 100000
-                if gpu_ratio > 0.65:
-                    score -= 50000
+    if budget_amount and _is_gaming_build_request(user_message):
+        total = build.get("total")
+        if total is not None and total > budget_amount:
+            score -= (total - budget_amount) * (5 if currency == "BRL" else 25)
 
-            ram = raw_parts.get("RAM")
-            ram_capacity = _value(ram, "capacity_gb", 0)
-            ram_offer = (build.get("amazon_offers") or {}).get("RAM")
-            requested_ram_capacity = bool(re.search(r"\b(8|16|32|64|96|128)\s*gb\b", normalized_message))
-            if budget_brl <= 8000 and not requested_ram_capacity:
-                if not ram_offer:
-                    score -= 900
-                if isinstance(ram_capacity, (int, float)) and ram_capacity > 16:
-                    score -= 450
-
-        budget_usd = budget_brl / float(USD_TO_BRL_RATE)
-        ratio_targets = (
-            ("CPU", 0.15, 0.25),
-            ("GPU", 0.40, 0.50),
-        )
-        for category, minimum, maximum in ratio_targets:
-            price = _price_value(raw_parts.get(category))
+        for category, (minimum, maximum) in allocation_ranges(profile).items():
+            price = (build.get("effective_prices") or {}).get(category)
             if price is None:
                 continue
-            ratio = price / budget_usd
+            ratio = price / budget_amount
             if ratio < minimum:
-                score -= (minimum - ratio) * 30000
+                score -= (minimum - ratio) * 40000
             elif ratio > maximum:
-                score -= (ratio - maximum) * 30000
+                score -= (ratio - maximum) * 40000
+            else:
+                score += 250
 
-    if budget_brl and budget_brl <= 5000:
+    budget_brl_equivalent = budget_amount if currency == "BRL" else budget_amount * float(USD_TO_BRL_RATE) if budget_amount else None
+    if budget_brl_equivalent and budget_brl_equivalent <= 5000:
         requested_large_ram = bool(re.search(r"\b(32|64|96|128)\s*gb\b", normalized_message))
         ram_capacity = _value(raw_parts.get("RAM"), "capacity_gb", 0)
         if not requested_large_ram and isinstance(ram_capacity, (int, float)) and ram_capacity > 16:
@@ -606,7 +664,9 @@ def validate_build_candidate(build, policy):
     raw_parts = build.get("_raw_parts") or {}
     simulations = build.get("simulations") or {}
     user_message = policy.get("user_message") or ""
-    budget_brl = policy.get("budget_brl")
+    budget_amount = policy.get("budget_amount", policy.get("budget_brl"))
+    budget_currency = policy.get("budget_currency") or "BRL"
+    profile = policy.get("allocation_profile") or "standard"
     required_price_categories = policy.get("required_price_categories")
     if required_price_categories is None:
         required_price_categories = DISPLAY_CATEGORIES
@@ -654,27 +714,69 @@ def validate_build_candidate(build, policy):
         if wants_integrated and not str(_value(raw_parts.get("CPU"), "graphics", "")).strip():
             errors.append("O processador nao possui video integrado, apesar desse recurso ter sido solicitado.")
 
-    budget_rules_status = "applied" if budget_brl is not None and not integrated_graphics_only else "not_applicable"
-    budget_rules_reason = "integrated_graphics" if integrated_graphics_only else "missing_budget" if budget_brl is None else None
-    if budget_brl is not None and not integrated_graphics_only and _is_gaming_build_request(user_message):
-        budget_usd = budget_brl / float(USD_TO_BRL_RATE)
+    budget_rules_status = "applied" if budget_amount is not None and not integrated_graphics_only else "not_applicable"
+    budget_rules_reason = "integrated_graphics" if integrated_graphics_only else "missing_budget" if budget_amount is None else None
+    budget_allocation = {}
+    if budget_amount is not None and not integrated_graphics_only and _is_gaming_build_request(user_message):
         ratio_inputs = {}
-        for category in ("CPU", "GPU"):
-            offer = _amazon_offer_for_part(category, raw_parts.get(category))
-            if offer and offer.get("price_brl") is not None:
-                ratio_inputs[category] = offer["price_brl"] / budget_brl
-            else:
-                price = _price_value(raw_parts.get(category))
-                if price is not None:
-                    ratio_inputs[category] = price / budget_usd
+        effective_prices = build.get("effective_prices") or {}
+        for category in allocation_ranges(profile):
+            price = effective_prices.get(category)
+            if price is None:
+                offer = _amazon_offer_for_part(category, raw_parts.get(category)) if budget_currency == "BRL" else None
+                price, _ = _part_market_price(category, raw_parts.get(category), budget_currency, offer)
+            if price is not None:
+                ratio_inputs[category] = price / budget_amount
 
         if "CPU" not in ratio_inputs or "GPU" not in ratio_inputs:
             errors.append("CPU e GPU precisam ter preco para validar a distribuicao do orcamento.")
-        else:
-            if not 0.13 <= ratio_inputs["CPU"] <= 0.27:
-                warnings.append("O processador ficou fora da faixa ideal de 15% a 25% do orcamento.")
-            if not 0.40 <= ratio_inputs["GPU"] <= 0.50:
-                warnings.append("A placa de video ficou fora da faixa ideal de 40% a 50% do orcamento.")
+        labels = {
+            "CPU": "processador",
+            "GPU": "placa de video",
+            "Placa-Mae": "placa-mae",
+            "RAM": "memoria RAM",
+            "Armazenamento": "SSD",
+            "Fonte": "fonte",
+            "Cooler": "gabinete/cooler",
+        }
+        for category, (minimum, maximum) in allocation_ranges(profile).items():
+            ratio = ratio_inputs.get(category)
+            if ratio is None:
+                continue
+            status = "ideal" if minimum <= ratio <= maximum else "fora_da_faixa"
+            budget_allocation[category] = {
+                "ratio": round(ratio, 4),
+                "minimum": minimum,
+                "maximum": maximum,
+                "status": status,
+            }
+            if status != "ideal":
+                warnings.append(
+                    f"A faixa de {labels[category]} ficou em {ratio * 100:.1f}% do orcamento; "
+                    f"o alvo e de {minimum * 100:.0f}% a {maximum * 100:.0f}%."
+                )
+
+        gpu_ratio = ratio_inputs.get("GPU")
+        if gpu_ratio is not None and gpu_ratio > 0.55:
+            errors.append(
+                f"A placa de video consome {gpu_ratio * 100:.1f}% do orcamento e ultrapassa o limite rigido de 55%."
+            )
+        cpu_ratio = ratio_inputs.get("CPU")
+        cpu_minimum, cpu_maximum = allocation_ranges(profile)["CPU"]
+        if cpu_ratio is not None and not cpu_minimum - 0.05 <= cpu_ratio <= cpu_maximum + 0.05:
+            errors.append(
+                f"O processador consome {cpu_ratio * 100:.1f}% do orcamento e deixa a plataforma desequilibrada."
+            )
+        motherboard_ratio = ratio_inputs.get("Placa-Mae")
+        if motherboard_ratio is not None and motherboard_ratio < 0.08:
+            errors.append(
+                f"A placa-mae recebe apenas {motherboard_ratio * 100:.1f}% do orcamento; o minimo rigido e 8%."
+            )
+        psu_ratio = ratio_inputs.get("Fonte")
+        if psu_ratio is not None and psu_ratio < 0.04:
+            errors.append(
+                f"A fonte recebe apenas {psu_ratio * 100:.1f}% do orcamento; o minimo rigido e 4%."
+            )
 
     return {
         "eligible": not errors,
@@ -682,11 +784,13 @@ def validate_build_candidate(build, policy):
         "warnings": warnings,
         "budget_rules_status": budget_rules_status,
         "budget_rules_reason": budget_rules_reason,
+        "budget_allocation": budget_allocation,
+        "allocation_profile": profile,
     }
 
 
 def _is_gaming_build_request(user_message):
-    return bool(re.search(r"\b(gamer|jogos?|gaming|fps|1080p|1440p|4k|monte|monto|montar|montagem|build)\b", (user_message or "").lower()))
+    return bool(re.search(r"\b(gamer|jogos?|gaming|fps|1080p|1440p|4k|monte|monto|montar|montagem|build|biuld)\b", (user_message or "").lower()))
 
 
 def _is_recent_cpu(cpu):
@@ -703,25 +807,43 @@ def _is_modern_nvidia_gpu(gpu):
 
 def _gaming_build_rule_errors(build, budget_brl, user_message):
     return validate_build_candidate(build, {
-        "budget_brl": budget_brl,
+        "budget_amount": budget_brl,
+        "budget_currency": "BRL",
         "user_message": user_message,
         "required_price_categories": (),
     })["errors"]
 
 
-def _select_best_build(catalog_bundle, resolution, budget_brl, user_message=""):
-    candidates = list(_candidate_builds(catalog_bundle, resolution))
+def _select_best_build(
+    catalog_bundle,
+    resolution,
+    budget_amount,
+    user_message="",
+    budget_currency="BRL",
+    profile="standard",
+):
+    candidates = list(_candidate_builds(catalog_bundle, resolution, budget_currency))
     if not candidates:
         parts = _build_candidate(catalog_bundle, 0)
         build_simulations = _simulate_build(parts, resolution)
         total_usd = _build_total_usd(parts)
+        total = float(usd_to_brl_retail(total_usd)) if total_usd is not None and budget_currency == "BRL" else total_usd
         return {
             "label": "Build 1",
             "status": _build_status(build_simulations),
             "parts": {category: _part_name(item) for category, item in parts.items()},
-            "prices": {category: _part_price_text(item) for category, item in parts.items()},
+            "prices": {
+                category: _part_price_text(
+                    _part_market_price(category, item, budget_currency)[0],
+                    budget_currency,
+                    _part_market_price(category, item, budget_currency)[1],
+                )
+                for category, item in parts.items()
+            },
             "total_usd": total_usd,
-            "total_brl": float(usd_to_brl(total_usd)) if total_usd is not None else None,
+            "total_brl": total if budget_currency == "BRL" else None,
+            "total": total,
+            "currency": budget_currency,
             "simulations": build_simulations,
         }
 
@@ -730,7 +852,9 @@ def _select_best_build(catalog_bundle, resolution, budget_brl, user_message=""):
         if any(_price_value(item) is not None for item in _items(catalog_bundle, category))
     }
     policy = {
-        "budget_brl": budget_brl,
+        "budget_amount": budget_amount,
+        "budget_currency": budget_currency,
+        "allocation_profile": profile,
         "user_message": user_message,
         "required_price_categories": DISPLAY_CATEGORIES,
         "categories_with_priced_options": categories_with_priced_options,
@@ -743,6 +867,8 @@ def _select_best_build(catalog_bundle, resolution, budget_brl, user_message=""):
         build["warnings"] = validation["warnings"]
         build["budget_rules_status"] = validation["budget_rules_status"]
         build["budget_rules_reason"] = validation["budget_rules_reason"]
+        build["budget_allocation"] = validation["budget_allocation"]
+        build["allocation_profile"] = validation["allocation_profile"]
         cpu = build.get("_raw_parts", {}).get("CPU") or {}
         if policy["integrated_graphics_only"]:
             build["integrated_graphics"] = cpu.get("graphics")
@@ -762,20 +888,15 @@ def _select_best_build(catalog_bundle, resolution, budget_brl, user_message=""):
         return rejected
     pool = usable
 
-    if budget_brl:
-        priced = [build for build in pool if build["total_brl"] is not None]
-        real_budget_candidates = [
-            build for build in priced
-            if not build.get("amazon_known_total_brl") or build["amazon_known_total_brl"] <= budget_brl
-        ]
-        budget_pool = real_budget_candidates or priced
-        within_budget = [build for build in budget_pool if build["total_brl"] <= budget_brl]
+    if budget_amount:
+        priced = [build for build in pool if build.get("total") is not None]
+        within_budget = [build for build in priced if build["total"] <= budget_amount]
         if within_budget:
             return max(
                 within_budget,
                 key=lambda build: (
                     build["status"] == "recomendado",
-                    _budget_adjusted_quality(build, budget_brl, user_message),
+                    _budget_adjusted_quality(build, budget_amount, user_message, budget_currency, profile),
                 ),
             )
 
@@ -783,33 +904,56 @@ def _select_best_build(catalog_bundle, resolution, budget_brl, user_message=""):
             closest = min(
                 priced,
                 key=lambda build: (
-                    build["total_brl"] - budget_brl,
+                    build["total"] - budget_amount,
                     -(build["status"] == "recomendado"),
                     -build["_quality_score"],
                 ),
             )
             closest["status"] = "acima do orcamento"
-            closest["budget_excess_brl"] = round(closest["total_brl"] - budget_brl, 2)
+            closest["budget_excess"] = round(closest["total"] - budget_amount, 2)
+            if budget_currency == "BRL":
+                closest["budget_excess_brl"] = closest["budget_excess"]
+            else:
+                closest["budget_excess_usd"] = closest["budget_excess"]
             return closest
 
     return max(
         pool,
         key=lambda build: (
             build["status"] == "recomendado",
-            _budget_adjusted_quality(build, budget_brl, user_message),
+            _budget_adjusted_quality(build, budget_amount, user_message, budget_currency, profile),
         ),
     )
 
 
 def build_simulation_report(user_message, catalog_bundle, include_build=True):
+    response_language = detect_response_language(user_message)
     if not include_build:
-        return {"simulations": {}, "build_options": [], "context": ""}
+        return {"simulations": {}, "build_options": [], "context": "", "response_language": response_language}
 
     resolution = detect_resolution(user_message)
-    budget_brl = (catalog_bundle.get("_meta") or {}).get("budget_brl")
+    meta = catalog_bundle.get("_meta") or {}
+    budget_amount = meta.get("budget")
+    if budget_amount is None:
+        budget_amount = meta.get("budget_usd") if meta.get("budget_currency") == "USD" else meta.get("budget_brl")
+    budget_currency = meta.get("budget_currency") or "BRL"
+    profile = meta.get("allocation_profile") or allocation_profile(meta.get("tier"), user_message)
 
-    selected_build = _select_best_build(catalog_bundle, resolution, budget_brl, user_message)
+    selected_build = _select_best_build(
+        catalog_bundle,
+        resolution,
+        budget_amount,
+        user_message,
+        budget_currency,
+        profile,
+    )
     selected_build["label"] = "Build 1"
+    selected_build["budget"] = budget_amount
+    selected_build["currency"] = budget_currency
+    selected_build["market"] = meta.get("market") or ("US" if budget_currency == "USD" else "BR")
+    selected_build["response_language"] = response_language
+    if budget_currency == "BRL":
+        selected_build["brazil_retail_factor"] = float(BRAZIL_RETAIL_FACTOR)
     if "part_details" not in selected_build and selected_build.get("_raw_parts"):
         selected_build["part_details"] = {
             category: _safe_part_details(item)
@@ -849,21 +993,26 @@ def build_simulation_report(user_message, catalog_bundle, include_build=True):
         lines.append("Build calculada para a resposta:")
         for build in build_options[:1]:
             lines.append(f"{build['label']} ({build['status']}):")
-            for category in ("CPU", "GPU", "RAM", "Armazenamento", "Placa-Mae", "Fonte"):
+            for category in ("CPU", "GPU", "RAM", "Armazenamento", "Placa-Mae", "Cooler", "Fonte"):
                 output_name = "Placa de video" if category == "GPU" else "SSD" if category == "Armazenamento" else category
                 lines.append(f"- {output_name}: {build['parts'].get(category, 'Nao disponivel')} | Preco: {build['prices'].get(category, 'Nao disponivel')}")
-            if build["total_usd"] is not None:
-                lines.append(
-                    f"- Total catalogo: US$ {build['total_usd']} "
-                    f"({format_brl(build['total_usd'])}, usando US$ 1 = R$ {str(USD_TO_BRL_RATE).replace('.', ',')})"
-                )
+            if build.get("total") is not None:
+                lines.append(f"- Total no mercado selecionado: {format_currency(build['total'], budget_currency)}")
+                if budget_currency == "BRL":
+                    lines.append(
+                        f"- Precificacao BRL: ofertas locais quando disponiveis; demais itens estimados com "
+                        f"US$ 1 = R$ {str(USD_TO_BRL_RATE).replace('.', ',')} e fator Brasil de "
+                        f"{str(BRAZIL_RETAIL_FACTOR).replace('.', ',')}x."
+                    )
             else:
-                lines.append("- Total catalogo: Nao disponivel porque uma ou mais pecas nao possuem preco.")
-            if build.get("budget_excess_brl") is not None:
+                lines.append("- Total: Nao disponivel porque uma ou mais pecas nao possuem preco.")
+            if build.get("budget_excess") is not None:
                 lines.append(
-                    f"- Orcamento: a build excede o limite informado em R$ {build['budget_excess_brl']:.2f}. "
+                    f"- Orcamento: a build excede o limite informado em {format_currency(build['budget_excess'], budget_currency)}. "
                     "Apresente-a apenas como configuracao mais proxima, nao como build dentro do orcamento."
                 )
+            if build.get("budget_allocation"):
+                lines.append(f"- Perfil de distribuicao: {build.get('allocation_profile', profile)}.")
             for key, result in build["simulations"].items():
                 if result:
                     lines.append(f"- {labels[key]}: {result['status']}. {result['message']}")
@@ -872,4 +1021,5 @@ def build_simulation_report(user_message, catalog_bundle, include_build=True):
         "simulations": simulations,
         "build_options": build_options,
         "context": "\n".join(lines) if has_result else "",
+        "response_language": response_language,
     }
