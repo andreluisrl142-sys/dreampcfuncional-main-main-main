@@ -51,6 +51,18 @@ Ficam em `BACKEND/.env`, que **não** vai para o GitHub (está no `.gitignore`).
 | `OPENROUTER_API_KEY` | uma das duas | Chave do OpenRouter, começa com `sk-or-` |
 | `GROQ_API_KEY` | uma das duas | Chave do Groq, começa com `gsk_` |
 | `OPENROUTER_MODEL` / `GROQ_MODEL` | não | Modelo usado pelo chatbot |
+| `ADMIN_TOKEN` | não | Libera a rota administrativa `POST /catalog/rebuild` (cabeçalho `Authorization: Bearer <token>`). Sem ele, a rota fica desligada |
+| `ALLOWED_ORIGINS` | não | Sites que podem chamar a API (CORS). Padrão: o domínio oficial e o servidor local |
+| `FLASK_DEBUG` | não | `1` liga o modo debug, só para desenvolvimento local. Padrão: desligado |
+
+## Segurança
+
+- A rota administrativa exige token, e o modo debug vem desligado.
+- O CORS só aceita o domínio oficial, e o servidor envia cabeçalhos que impedem outro site de embutir o DreamPC.
+- As rotas do chat e da simulação validam o JSON e limitam a mensagem a 2.000 caracteres.
+- `python tools/demo_seguranca.py` repete os testes de segurança do Teste Cruzado contra o servidor local.
+
+As melhorias feitas a partir do Teste Cruzado, com o antes e o depois, estão em [`docs/melhorias-teste-cruzado.md`](docs/melhorias-teste-cruzado.md).
 
 ## Automação
 
@@ -86,6 +98,8 @@ git push  ->  GitHub  ->  GitHub Actions (testes)
 ├── requirements.txt        # dependências Python
 ├── vercel.json             # configuração da publicação
 ├── .github/workflows/      # integração contínua
+├── docs/                   # melhorias do Teste Cruzado
+├── tools/                  # scripts auxiliares (demo de segurança)
 ├── BACKEND/
 │   ├── app.py              # aplicação Flask (rotas, chat, integração com a IA)
 │   ├── run_chatbot.py      # sobe o servidor local

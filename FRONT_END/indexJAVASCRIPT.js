@@ -57,6 +57,16 @@ function cloneOption(option) {
   return option.cloneNode(true);
 }
 
+// Tipo de memoria aceito por cada socket de placa-mae.
+// LGA1700 tem placas DDR4 e DDR5, por isso aceita os dois e mostra um aviso.
+const RAM_TYPES_BY_SOCKET = {
+  AM4: ["DDR4"],
+  AM5: ["DDR5"],
+  LGA1151: ["DDR4"],
+  LGA1200: ["DDR4"],
+  LGA1700: ["DDR4", "DDR5"]
+};
+
 const PSU_HEADROOM_MIN = 30;
 const PSU_HEADROOM_MAX = 35;
 
@@ -422,13 +432,24 @@ function initPage() {
 
     const cpuSocket = raw.cpu.socket || "";
     const moboSocket = raw.mobo.socket || "";
+    const ramType = raw.ram.ramType || "";
+    const ramTypesForBoard = RAM_TYPES_BY_SOCKET[moboSocket] || [];
 
     if (cpuSocket && moboSocket && cpuSocket !== moboSocket) {
       compatibilityMsg.textContent = "Incompatible";
       compatibilityDetails.textContent = `CPU socket ${cpuSocket} / motherboard ${moboSocket}`;
+    } else if (moboSocket && ramType && ramTypesForBoard.length && !ramTypesForBoard.includes(ramType)) {
+      // Ex.: placa AM4 (X570) com memoria DDR5 era marcada como "Compatible".
+      compatibilityMsg.textContent = "Incompatible";
+      compatibilityDetails.textContent = `${moboSocket} motherboards use ${ramTypesForBoard.join(" or ")}, not ${ramType}.`;
     } else if (cpuSocket && moboSocket) {
+      const ramNote = !ramType
+        ? " Select the RAM to check the memory type too."
+        : ramTypesForBoard.length > 1
+          ? ` ${moboSocket} boards exist in DDR4 and DDR5 versions: confirm that your board model uses ${ramType}.`
+          : ` Memory: ${ramType} OK.`;
       compatibilityMsg.textContent = "Compatible";
-      compatibilityDetails.textContent = `CPU and motherboard are compatible: ${cpuSocket}`;
+      compatibilityDetails.textContent = `Socket ${cpuSocket} matches.${ramNote} (Checks socket and memory type only.)`;
     } else {
       compatibilityMsg.textContent = "Waiting for selection";
       compatibilityDetails.textContent = "Select a CPU and motherboard to check the socket.";
@@ -452,8 +473,8 @@ function initPage() {
     }
 
     const total = sum(priceList);
-    totalPriceEl.textContent = `$ ${total}`;
-    priceBreakdownEl.textContent = `${priceList.filter(Boolean).length} components selected`;
+    totalPriceEl.textContent = `US$ ${total}`;
+    priceBreakdownEl.textContent = `${priceList.filter(Boolean).length} components selected - reference prices in US dollars, power supply not included`;
 
     const cpuScore = toNumber(raw.cpu.score);
     const gpuScore = inferGpuScore(raw.gpu);

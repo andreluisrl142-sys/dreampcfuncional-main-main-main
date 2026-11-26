@@ -264,6 +264,10 @@ function wrapTickLabel(value, limit = 12) {
 }
 
 function renderChart(values) {
+  if (typeof Chart === "undefined") {
+    console.warn("Chart.js did not load; showing only the results table.");
+    return;
+  }
   const ctx = document.getElementById("graficoGeral").getContext("2d");
   const labels = ["Original CPU", "CPU after RAM", "CPU after SSD", "Original GPU", "Effective GPU"];
 
@@ -428,8 +432,20 @@ calcButton.addEventListener("click", () => {
   if (cpuScore === null && cpuCustom) cpuScore = cpuCustom;
   if (gpuScore === null && gpuCustom) gpuScore = gpuCustom;
 
-  if (!cpuScore || !gpuScore) {
-    alert("Enter valid numeric scores for the custom CPU and GPU.");
+  // Scores precisam ser numeros finitos e positivos (ex.: -10 gerava 121%).
+  if (!isPositiveNumber(cpuScore) || !isPositiveNumber(gpuScore)) {
+    alert("Enter valid positive scores for the custom CPU and GPU.");
+    return;
+  }
+
+  // Respeita os limites min/max dos campos no proprio JavaScript,
+  // e nao so no HTML (ex.: frequencia -1 era aceita).
+  const numberFields = ["ramFreq", "ramCas", "ssdLat"].map((id) => document.getElementById(id));
+  const invalidField = numberFields.find((field) => !isFieldInRange(field));
+  if (invalidField) {
+    invalidField.reportValidity();
+    alert(`Invalid value in "${invalidField.labels?.[0]?.textContent || invalidField.id}". Use a value between ${invalidField.min} and ${invalidField.max}.`);
+    invalidField.focus();
     return;
   }
 
@@ -446,8 +462,8 @@ calcButton.addEventListener("click", () => {
   setProgress(comparison.primary, comparison.percent);
   setRecommendations(comparison.primary, comparison.percent, resolution);
 
-  renderChart([cpuScore, cpuAfterRam, cpuAfterSSD, gpuScore, gpuEff]);
-
+  // A tabela vem antes do grafico: se o Chart.js nao carregar (CDN fora do ar),
+  // o resultado em texto continua aparecendo.
   updateTable([
     { name: "Original CPU", value: cpuScore },
     { name: "CPU after RAM", value: cpuAfterRam },
@@ -455,4 +471,19 @@ calcButton.addEventListener("click", () => {
     { name: "Original GPU", value: gpuScore },
     { name: `Effective GPU (${resolution})`, value: gpuEff }
   ]);
+
+  renderChart([cpuScore, cpuAfterRam, cpuAfterSSD, gpuScore, gpuEff]);
 });
+
+function isPositiveNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function isFieldInRange(field) {
+  if (!field || field.value.trim() === "") return false;
+  const value = Number(field.value);
+  if (!Number.isFinite(value)) return false;
+  if (field.min !== "" && value < Number(field.min)) return false;
+  if (field.max !== "" && value > Number(field.max)) return false;
+  return true;
+}

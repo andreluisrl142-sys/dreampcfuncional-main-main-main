@@ -52,7 +52,10 @@ function verificarCompatibilidadeSSD() {
 
   const motherboard = motherboardSelect.value;
   const ssdOption = ssdSelect.selectedOptions[0];
-  const ssdGen = Number(ssdOption?.dataset.gen || "");
+  // Number("") vira 0, que e o codigo de SSD SATA. Por isso o campo vazio
+  // precisa ser tratado antes da conversao.
+  const rawGen = ssdSelect.value ? ssdOption?.dataset.gen : undefined;
+  const ssdGen = rawGen === undefined || rawGen === "" ? NaN : Number(rawGen);
 
   if (!motherboard || Number.isNaN(ssdGen)) {
     setResult("", "\u2014", "Select a motherboard and an SSD.");

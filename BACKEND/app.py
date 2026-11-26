@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import queue
@@ -45,7 +46,67 @@ from intel_ark import fetch_intel_specifications, summarize_intel_context
 from amd_specs import fetch_amd_specifications, summarize_amd_context
 
 app = Flask(__name__)
-CORS(app)
+# Recusa corpos de requisicao acima de 64 KB (HTTP 413).
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+
+# Limite de caracteres de uma mensagem do chat ou da simulacao.
+MAX_MESSAGE_CHARS = 2000
+
+# CORS so para o dominio oficial e para o servidor local. O site e servido
+# pelo proprio Flask, entao o navegador nao precisa de CORS para funcionar;
+# isto so impede que paginas de outros dominios usem a API (e a chave de IA).
+DEFAULT_ALLOWED_ORIGINS = (
+    "https://www.mydreampc.com.br,https://mydreampc.com.br,"
+    "http://127.0.0.1:5000,http://localhost:5000"
+)
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in (os.getenv("ALLOWED_ORIGINS") or DEFAULT_ALLOWED_ORIGINS).split(",")
+    if origin.strip()
+]
+CORS(app, origins=ALLOWED_ORIGINS)
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
+
+
+def read_json_object():
+    """Retorna o corpo JSON como dicionario, ou None se nao for um objeto JSON."""
+    dados = request.get_json(silent=True)
+    return dados if isinstance(dados, dict) else None
+
+
+def read_user_message(dados):
+    """Valida o campo mensagem/message. Retorna (mensagem, erro)."""
+    raw = dados.get("mensagem", dados.get("message"))
+    if raw is None:
+        raw = ""
+    if not isinstance(raw, str):
+        return None, "O campo 'mensagem' precisa ser um texto."
+    mensagem = raw.strip()
+    if not mensagem:
+        return None, "Nenhuma mensagem foi enviada."
+    if len(mensagem) > MAX_MESSAGE_CHARS:
+        return None, f"A mensagem pode ter no maximo {MAX_MESSAGE_CHARS} caracteres."
+    return mensagem, None
+
+
+def read_conversation_id(dados):
+    value = dados.get("conversation_id")
+    return value.strip()[:128] if isinstance(value, str) else ""
+
+
+def invalid_json_response():
+    return jsonify({
+        "success": False,
+        "error": "Envie um objeto JSON, por exemplo {\"mensagem\": \"...\"}.",
+    }), 400
 
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
 
@@ -1324,15 +1385,13 @@ def chat():
             "config_status": get_env_config_summary(),
         }), 500
 
-    dados = request.get_json(silent=True) or {}
-    mensagem_usuario = (dados.get("mensagem") or dados.get("message") or "").strip()
-    conversation_id = (dados.get("conversation_id") or "").strip()[:128]
-
-    if not mensagem_usuario:
-        return jsonify({
-            "success": False,
-            "error": "Nenhuma mensagem foi enviada.",
-        }), 400
+    dados = read_json_object()
+    if dados is None:
+        return invalid_json_response()
+    mensagem_usuario, message_error = read_user_message(dados)
+    if message_error:
+        return jsonify({"success": False, "error": message_error}), 400
+    conversation_id = read_conversation_id(dados)
 
     try:
         previous_state = conversation_memory.get(conversation_id)
@@ -1392,8 +1451,10 @@ def chat():
 
 @app.route("/chat/reset", methods=["POST"])
 def chat_reset():
-    dados = request.get_json(silent=True) or {}
-    conversation_id = (dados.get("conversation_id") or "").strip()[:128]
+    dados = read_json_object()
+    if dados is None:
+        return invalid_json_response()
+    conversation_id = read_conversation_id(dados)
     if not conversation_id:
         return jsonify({"success": False, "error": "conversation_id nao informado."}), 400
     conversation_memory.clear(conversation_id)
@@ -1402,14 +1463,12 @@ def chat_reset():
 
 @app.route("/simulate/analyze", methods=["POST"])
 def simulate_analyze():
-    dados = request.get_json(silent=True) or {}
-    mensagem_usuario = (dados.get("mensagem") or dados.get("message") or "").strip()
-
-    if not mensagem_usuario:
-        return jsonify({
-            "success": False,
-            "error": "Nenhuma mensagem foi enviada para simular.",
-        }), 400
+    dados = read_json_object()
+    if dados is None:
+        return invalid_json_response()
+    mensagem_usuario, message_error = read_user_message(dados)
+    if message_error:
+        return jsonify({"success": False, "error": message_error}), 400
 
     try:
         catalog_results = search_catalog(mensagem_usuario)
@@ -1472,6 +1531,16 @@ def catalog_search():
 
 @app.route("/catalog/rebuild", methods=["POST"])
 def catalog_rebuild():
+    # Rota administrativa: so funciona com o token definido em ADMIN_TOKEN,
+    # enviado no cabecalho "Authorization: Bearer <token>". Sem ADMIN_TOKEN
+    # configurado, a rota fica desligada.
+    admin_token = (os.getenv("ADMIN_TOKEN") or "").strip()
+    if not admin_token:
+        return jsonify({"success": False, "error": "Rota administrativa desativada."}), 403
+    sent_token = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(sent_token.encode("utf-8"), admin_token.encode("utf-8")):
+        return jsonify({"success": False, "error": "Nao autorizado."}), 401
+
     try:
         rebuild_local_catalog()
         return jsonify({
@@ -1582,4 +1651,6 @@ def pichau_search():
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    # Debug so quando pedido explicitamente (FLASK_DEBUG=1); nunca por padrao.
+    debug_enabled = (os.getenv("FLASK_DEBUG") or "").strip().lower() in {"1", "true", "yes", "sim"}
+    app.run(host="127.0.0.1", port=5000, debug=debug_enabled)
