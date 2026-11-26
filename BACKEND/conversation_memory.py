@@ -83,6 +83,31 @@ class ConversationMemory:
             self._sessions.move_to_end(session_id)
         return self.get(session_id)
 
+    def save_technical_context(self, session_id, user_message):
+        if not session_id:
+            return None
+        now = time.time()
+        with self._lock:
+            state = self._sessions.get(session_id) or {
+                "budget": None,
+                "budget_currency": None,
+                "budget_brl": None,
+                "parts": {},
+                "total": None,
+                "currency": None,
+                "total_brl": None,
+                "status": None,
+                "bundle": {},
+                "bundle_meta": {},
+                "preferences": {},
+            }
+            state["last_user_message"] = str(user_message or "").strip()[:500]
+            state["updated_at"] = now
+            self._sessions[session_id] = state
+            self._sessions.move_to_end(session_id)
+            self._prune(now)
+        return self.get(session_id)
+
     def clear(self, session_id):
         with self._lock:
             return self._sessions.pop(session_id, None) is not None
@@ -169,6 +194,15 @@ def summarize_memory(state):
     if not state:
         return ""
     parts = state.get("parts") or {}
+    last_user_message = state.get("last_user_message")
+    if not parts and last_user_message:
+        return "\n".join([
+            "MEMORIA COMPACTA DA SESSAO:",
+            "Ultima duvida tecnica do usuario:",
+            str(last_user_message),
+            "Use isso apenas para entender referencias curtas como 'essa placa', 'essa fonte' ou 'esse gabinete'.",
+            "Nao invente pecas que nao tenham aparecido na conversa.",
+        ])
     lines = [
         "MEMORIA COMPACTA DA SESSAO:",
         "Este estado veio de uma resposta anterior desta mesma sessao.",
@@ -190,6 +224,8 @@ def summarize_memory(state):
         total = state.get("total_brl")
     if total is not None:
         lines.append(f"Total anterior calculado: {format_currency(total, currency)}.")
+    if last_user_message:
+        lines.append(f"Ultima duvida tecnica do usuario: {last_user_message}")
     return "\n".join(lines)
 
 

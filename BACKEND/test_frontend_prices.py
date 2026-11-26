@@ -11,6 +11,7 @@ class FrontendPriceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.prices = load_frontend_prices(INDEX_PATH)
+        cls.index_html = INDEX_PATH.read_text(encoding="utf-8")
 
     def test_distinguishes_rtx_5060_from_5060_ti(self):
         normal = apply_frontend_price(
@@ -31,6 +32,12 @@ class FrontendPriceTests(unittest.TestCase):
             "motherboards", {"name": "Asus B760M-AYW WIFI D4 II", "price": 1}, self.prices
         )
         self.assertEqual(board["price"], 100)
+
+    def test_summary_placeholders_do_not_show_mojibake(self):
+        self.assertNotIn("\u00e2\u20ac\u201d", self.index_html)
+        for field_id in ("compatibility-msg", "recommended-psu", "gpu-case-msg", "fps-est"):
+            with self.subTest(field_id=field_id):
+                self.assertIn(f'id="{field_id}">&mdash;</strong>', self.index_html)
 
 
 if __name__ == "__main__":

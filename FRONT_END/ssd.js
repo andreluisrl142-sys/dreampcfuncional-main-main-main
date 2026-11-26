@@ -55,32 +55,32 @@ function verificarCompatibilidadeSSD() {
   const ssdGen = Number(ssdOption?.dataset.gen || "");
 
   if (!motherboard || Number.isNaN(ssdGen)) {
-    setResult("", "\u2014", "Selecione uma placa-m\u00e3e e um SSD.");
+    setResult("", "\u2014", "Select a motherboard and an SSD.");
     return;
   }
 
   const support = motherboardSupport[motherboard];
   if (!support) {
-    setResult("warn", "Verifique manualmente", "N\u00e3o encontrei dados dessa placa-m\u00e3e na tabela de compatibilidade.");
+    setResult("warn", "Check manually", "I could not find this motherboard in the compatibility table.");
     return;
   }
 
   if (ssdGen === 0) {
-    setResult("ok", "Compat\u00edvel", "SSD SATA funciona normalmente nessa placa-m\u00e3e.");
+    setResult("ok", "Compatible", "SATA SSD works normally on this motherboard.");
     return;
   }
 
   if (support.nvme >= ssdGen) {
-    setResult("ok", "Compat\u00edvel", `SSD NVMe PCIe ${ssdGen}.0 pode operar na velocidade esperada dessa placa-m\u00e3e.`);
+    setResult("ok", "Compatible", `NVMe PCIe ${ssdGen}.0 SSD can operate at the expected speed on this motherboard.`);
     return;
   }
 
   if (support.nvme > 0 && support.nvme < ssdGen) {
-    setResult("warn", "Compat\u00edvel com limita\u00e7\u00e3o", `O SSD PCIe ${ssdGen}.0 funciona, mas ficar\u00e1 limitado a PCIe ${support.nvme}.0 nessa placa-m\u00e3e.`);
+    setResult("warn", "Compatible with limitation", `The PCIe ${ssdGen}.0 SSD works, but it will be limited to PCIe ${support.nvme}.0 on this motherboard.`);
     return;
   }
 
-  setResult("bad", "N\u00e3o compat\u00edvel", "Essa placa-m\u00e3e n\u00e3o possui suporte NVMe listado para esse SSD.");
+  setResult("bad", "Not compatible", "This motherboard has no listed NVMe support for this SSD.");
 }
 
 document.addEventListener("DOMContentLoaded", () => {

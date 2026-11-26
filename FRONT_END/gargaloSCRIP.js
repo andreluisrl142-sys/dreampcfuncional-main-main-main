@@ -68,7 +68,7 @@ const CPUS = [
   { name: "Core i9-9900KF (235)", score: 235, key: "i9_9900kf" },
   { name: "Core i9-9900K (230)", score: 230, key: "i9_9900k" },
   { name: "Core i9-9900 (210)", score: 210, key: "i9_9900" },
-  { name: "Custom (inserir abaixo)", score: null, key: "custom_cpu" }
+  { name: "Custom (enter below)", score: null, key: "custom_cpu" }
 ];
 
 const GPUS = [
@@ -122,7 +122,7 @@ const GPUS = [
   { name: "AMD RX 5700 XT (160)", score: 160, key: "rx5700xt" },
   { name: "AMD RX 5600 XT (170)", score: 170, key: "rx5600xt" },
   { name: "AMD RX 5500 XT (150)", score: 150, key: "rx5500xt" },
-  { name: "Custom (inserir abaixo)", score: null, key: "custom_gpu" }
+  { name: "Custom (enter below)", score: null, key: "custom_gpu" }
 ];
 
 const cpuSelect = document.getElementById("cpuSelect");
@@ -139,8 +139,8 @@ function appendPlaceholder(select, text) {
   select.appendChild(option);
 }
 
-appendPlaceholder(cpuSelect, "Escolha uma CPU");
-appendPlaceholder(gpuSelect, "Escolha uma GPU");
+appendPlaceholder(cpuSelect, "Choose a CPU");
+appendPlaceholder(gpuSelect, "Choose a GPU");
 
 CPUS.forEach((cpu) => {
   const option = document.createElement("option");
@@ -265,7 +265,7 @@ function wrapTickLabel(value, limit = 12) {
 
 function renderChart(values) {
   const ctx = document.getElementById("graficoGeral").getContext("2d");
-  const labels = ["CPU Original", "CPU apos RAM", "CPU apos SSD", "GPU Original", "GPU Efetiva"];
+  const labels = ["Original CPU", "CPU after RAM", "CPU after SSD", "Original GPU", "Effective GPU"];
 
   if (chart) {
     chart.destroy();
@@ -312,7 +312,7 @@ function renderChart(values) {
         legend: { display: false },
         title: {
           display: true,
-          text: "Comparacao de Componentes",
+          text: "Component Comparison",
           color: "#dbeafe",
           font: {
             size: 20,
@@ -388,23 +388,23 @@ function setProgress(primary, percent) {
   const label = document.getElementById("progressLabel");
 
   fill.style.width = `${percent}%`;
-  label.textContent = primary === "None" ? "Sem gargalo relevante" : `${primary} e o gargalo: ${percent}%`;
+  label.textContent = primary === "None" ? "No relevant bottleneck" : `${primary} is the bottleneck: ${percent}%`;
 }
 
 function setRecommendations(primary, percent, resolution) {
   const rec = document.getElementById("recomendacoes");
 
   if (primary === "None") {
-    rec.textContent = `Configuracao equilibrada para ${resolution}.`;
+    rec.textContent = `Balanced configuration for ${resolution}.`;
     return;
   }
 
   if (primary === "CPU") {
-    rec.textContent = `O processador esta limitando mais o conjunto em ${resolution}. Um upgrade de CPU ou ajustes em RAM podem ajudar.`;
+    rec.textContent = `The processor is limiting the system more at ${resolution}. A CPU upgrade or RAM tuning may help.`;
     return;
   }
 
-  rec.textContent = `A placa de video esta limitando mais o conjunto em ${resolution}. Reduzir a resolucao ou trocar a GPU tende a trazer mais ganho.`;
+  rec.textContent = `The graphics card is limiting the system more at ${resolution}. Lowering the resolution or upgrading the GPU is likely to bring more gains.`;
 }
 
 calcButton.addEventListener("click", () => {
@@ -412,7 +412,7 @@ calcButton.addEventListener("click", () => {
   const gpuKey = gpuSelect.value;
 
   if (!cpuKey || !gpuKey) {
-    alert("Selecione uma CPU e uma GPU.");
+    alert("Select a CPU and a GPU.");
     return;
   }
 
@@ -429,7 +429,7 @@ calcButton.addEventListener("click", () => {
   if (gpuScore === null && gpuCustom) gpuScore = gpuCustom;
 
   if (!cpuScore || !gpuScore) {
-    alert("Forneca scores numericos validos para CPU e GPU custom.");
+    alert("Enter valid numeric scores for the custom CPU and GPU.");
     return;
   }
 
@@ -449,10 +449,10 @@ calcButton.addEventListener("click", () => {
   renderChart([cpuScore, cpuAfterRam, cpuAfterSSD, gpuScore, gpuEff]);
 
   updateTable([
-    { name: "CPU Original", value: cpuScore },
-    { name: "CPU apos RAM", value: cpuAfterRam },
-    { name: "CPU apos SSD", value: cpuAfterSSD },
-    { name: "GPU Original", value: gpuScore },
-    { name: `GPU Efetiva (${resolution})`, value: gpuEff }
+    { name: "Original CPU", value: cpuScore },
+    { name: "CPU after RAM", value: cpuAfterRam },
+    { name: "CPU after SSD", value: cpuAfterSSD },
+    { name: "Original GPU", value: gpuScore },
+    { name: `Effective GPU (${resolution})`, value: gpuEff }
   ]);
 });

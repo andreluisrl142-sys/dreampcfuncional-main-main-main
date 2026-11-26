@@ -1,0 +1,27 @@
+name: Testes
+
+# Roda a cada envio (push) e a cada pull request para a main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: python tasks.py install
+
+      - name: Rodar os testes
+        run: python tasks.py test

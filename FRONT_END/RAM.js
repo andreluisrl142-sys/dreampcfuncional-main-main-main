@@ -52,8 +52,8 @@ const ramSelect = document.getElementById("ramSelect");
 function formatarMemoria(ram) {
   if (ram.nome) return ram.nome;
 
-  const tipo = ram.tipo || "Tipo desconhecido";
-  const frequencia = ram.freq ? `${ram.freq} MHz` : "frequencia nao informada";
+  const tipo = ram.tipo || "Unknown type";
+  const frequencia = ram.freq ? `${ram.freq} MHz` : "frequency not provided";
 
   return `${tipo} ${frequencia}`.trim();
 }
@@ -69,12 +69,12 @@ function placaSuportaRam(placaMae, ram) {
 }
 
 function formatarFrequencia(valor) {
-  return Number.isFinite(Number(valor)) ? `${valor} MHz` : "Nao informada";
+  return Number.isFinite(Number(valor)) ? `${valor} MHz` : "Not provided";
 }
 
 function calcularLatencia(ram) {
   if (!Number.isFinite(Number(ram.cl)) || !Number.isFinite(Number(ram.freq)) || Number(ram.freq) <= 0) {
-    return "Nao informada";
+    return "Not provided";
   }
 
   return `${(ram.cl * 2000 / ram.freq).toFixed(2)} ns`;
@@ -96,8 +96,8 @@ function verificar() {
   if (mbSelect.value === "" || ramSelect.value === "") {
     res.className = "";
     res.innerText = "\u2014";
-    resMsg.innerText = "Selecione uma placa-m\u00e3e e uma mem\u00f3ria RAM.";
-    det.innerHTML = "Nenhum detalhe dispon\u00edvel.";
+    resMsg.innerText = "Select a motherboard and RAM memory.";
+    det.innerHTML = "No details available.";
     return;
   }
 
@@ -106,35 +106,35 @@ function verificar() {
 
   if (!placaSuportaRam(mb, ram)) {
     res.className = "vermelho";
-    res.innerText = "N\u00e3o compat\u00edvel";
-    resMsg.innerText = "Os tipos de mem\u00f3ria s\u00e3o diferentes.";
-    det.innerHTML = `Tipo de mem\u00f3ria diferente (${mb.tipo} x ${ram.tipo}).`;
+    res.innerText = "Not compatible";
+    resMsg.innerText = "The memory types are different.";
+    det.innerHTML = `Different memory type (${mb.tipo} x ${ram.tipo}).`;
     return;
   }
 
   if (ram.freq <= mb.maxFreq) {
     res.className = "verde";
-    res.innerText = "Compat\u00edvel";
-    resMsg.innerText = "A mem\u00f3ria pode operar dentro da especifica\u00e7\u00e3o da placa-m\u00e3e.";
+    res.innerText = "Compatible";
+    resMsg.innerText = "The memory can operate within the motherboard specification.";
   } else {
     res.className = "amarelo";
-    res.innerText = "Compat\u00edvel com redu\u00e7\u00e3o";
-    resMsg.innerText = "A mem\u00f3ria funciona, mas com ajuste autom\u00e1tico de frequ\u00eancia.";
+    res.innerText = "Compatible with downclock";
+    resMsg.innerText = "The memory works, but the frequency will be adjusted automatically.";
   }
 
   const latencia = calcularLatencia(ram);
 
   det.innerHTML = `
-<b>Detalhes t\u00e9cnicos</b><br><br>
-<b>Tipo:</b> ${ram.tipo}<br><br>
-<b>Velocidade:</b><br>
-Mem\u00f3ria: ${formatarFrequencia(ram.freq)}<br>
-Placa-m\u00e3e: at\u00e9 ${formatarFrequencia(mb.maxFreq)}<br>
-${ram.freq > mb.maxFreq ? "A velocidade ser\u00e1 ajustada automaticamente." : "Funcionar\u00e1 na velocidade ideal."}
+<b>Technical details</b><br><br>
+<b>Type:</b> ${ram.tipo}<br><br>
+<b>Speed:</b><br>
+Memory: ${formatarFrequencia(ram.freq)}<br>
+Motherboard: up to ${formatarFrequencia(mb.maxFreq)}<br>
+${ram.freq > mb.maxFreq ? "The speed will be adjusted automatically." : "It will run at the ideal speed."}
 <br><br>
-<b>Lat\u00eancia real:</b> ${latencia}<br><br>
-<b>Configura\u00e7\u00e3o:</b><br>
-Use dois pentes iguais para melhor desempenho (dual-channel).
+<b>Real latency:</b> ${latencia}<br><br>
+<b>Configuration:</b><br>
+Use two matching sticks for better performance (dual-channel).
 `;
 }
 

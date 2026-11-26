@@ -23,8 +23,8 @@ class ModelSettingsTests(unittest.TestCase):
         self.assertIn("openrouter.ai", settings["url"])
         self.assertEqual(settings["max_tokens"], 8192)
         self.assertEqual(settings["retry_max_tokens"], 16384)
-        self.assertLessEqual(settings["timeout_seconds"], 14)
-        self.assertLessEqual(settings["response_deadline_seconds"], 15)
+        self.assertLessEqual(settings["timeout_seconds"], 300)
+        self.assertLessEqual(settings["response_deadline_seconds"], 300)
 
     @patch.dict(os.environ, {
         "LLM_PROVIDER": "openrouter",
@@ -46,8 +46,8 @@ class ModelSettingsTests(unittest.TestCase):
     @patch.dict(os.environ, {"FAST_RESPONSE_MAX_TOKENS": ""}, clear=False)
     def test_response_token_limit_is_small_for_fast_chat(self):
         settings = {"max_tokens": 8192}
-        self.assertEqual(response_max_tokens(settings, "technical_question"), 500)
-        self.assertEqual(response_max_tokens(settings, "follow_up"), 700)
+        self.assertEqual(response_max_tokens(settings, "technical_question"), 900)
+        self.assertEqual(response_max_tokens(settings, "follow_up"), 900)
 
 
 if __name__ == "__main__":

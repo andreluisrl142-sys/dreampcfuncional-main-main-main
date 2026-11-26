@@ -1,9 +1,9 @@
 ﻿<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dream Chat</title>
+    <title>mydreampc Technical Consultant</title>
     <link rel="icon" type="image/png" href="icon12.png">
 
     <style>
@@ -16,7 +16,7 @@
         body {
             font-family: "Segoe UI", sans-serif;
             background: #0d1b2a;
-            height: 100vh;
+            min-height: 100vh;
             display: flex;
             flex-direction: column;
             justify-content: center;
@@ -26,10 +26,40 @@
             padding: 20px;
         }
 
-        .chat-container {
-            width: 90%;
-            max-width: 700px;
+        .home-button {
+            width: max-content;
+            text-align: center;
+            min-height: 44px;
+            padding: 12px 18px;
+            background: linear-gradient(180deg, #4b8cf7, #3b82f6);
+            color: #e0e6f5;
+            border: 1px solid rgba(96, 165, 250, 0.22);
+            border-radius: 12px;
+            text-decoration: none;
+            font-size: 15px;
+            font-weight: 700;
+            box-shadow: 0 10px 24px rgba(59, 130, 246, 0.25);
+            transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .home-button:hover {
+            transform: translateY(-1px);
+            background: linear-gradient(180deg, #5b9af8, #2563eb);
+            border-color: rgba(191, 219, 254, 0.45);
+            box-shadow: 0 14px 28px rgba(59, 130, 246, 0.32);
+        }
+
+        /* Wrapper principal do Chat */
+        .main-wrapper {
+            width: 100%;
+            max-width: 760px;
             height: 80vh;
+            display: flex;
+        }
+
+        .chat-container {
+            flex: 1;
             background: #1b263b;
             border-radius: 20px;
             box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
@@ -56,30 +86,6 @@
         .chat-title {
             flex: 1;
             text-align: center;
-        }
-
-        .home-button {
-            width: max-content;
-            text-align: center;
-            min-height: 44px;
-            padding: 12px 18px;
-            background: linear-gradient(180deg, #4b8cf7, #3b82f6);
-            color: #e0e6f5;
-            border: 1px solid rgba(96, 165, 250, 0.22);
-            border-radius: 12px;
-            text-decoration: none;
-            font-size: 15px;
-            font-weight: 700;
-            box-shadow: 0 10px 24px rgba(59, 130, 246, 0.25);
-            transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
-            white-space: nowrap;
-        }
-
-        .home-button:hover {
-            transform: translateY(-1px);
-            background: linear-gradient(180deg, #5b9af8, #2563eb);
-            border-color: rgba(191, 219, 254, 0.45);
-            box-shadow: 0 14px 28px rgba(59, 130, 246, 0.32);
         }
 
         .chat-messages {
@@ -209,6 +215,17 @@
             30% { transform: translateY(-8px); }
         }
 
+        /* Layout responsivo para telas menores */
+        @media (max-width: 900px) {
+            .main-wrapper {
+                height: auto;
+            }
+
+            .chat-container {
+                height: 70vh;
+            }
+        }
+
         @media (max-width: 640px) {
             .chat-header {
                 padding: 18px;
@@ -231,42 +248,51 @@
             }
         }
     </style>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-L5N0XPPKL9"></script>
+  <script src="google-analytics.js"></script>
 </head>
 <body>
-    <a class="home-button" href="index.html">Voltar para o inicio</a>
-    <div class="chat-container">
-        <div class="chat-header">
-            <div class="chat-title">DREAM PC CHATBOT</div>
-        </div>
-        <div class="chat-messages" id="chatMessages">
-            <div class="message bot">
-                <div class="message-content">
-                    Hello! How can I help you today?
+    <a class="home-button" href="index.html">Back to Home</a>
+    
+    <div class="main-wrapper">
+        <div class="chat-container">
+            <div class="chat-header">
+                <div class="chat-title">MYDREAMPC TECHNICAL CONSULTANT</div>
+            </div>
+            <div class="chat-messages" id="chatMessages">
+                <div class="message bot">
+                    <div class="message-content">
+                        Hi! I am the mydreampc technical consultant. Ask about sockets, BIOS, VRM, power supplies, airflow, cooling, RAM, PCIe, bottlenecks, upgrades, or build stability.
+                    </div>
                 </div>
             </div>
+            <div class="chat-input-container">
+                <textarea class="chat-input" id="chatInput" rows="1" aria-label="Message" placeholder="Type your technical question about PC building..."></textarea>
+                <button class="send-button" id="sendButton">Send</button>
+            </div>
         </div>
-        <div class="chat-input-container">
-            <textarea class="chat-input" id="chatInput" rows="1" aria-label="Mensagem" placeholder="Digite sua mensagem..."></textarea>
-            <button class="send-button" id="sendButton">Enviar</button>
-        </div>
+
     </div>
+
+    </div>
+</body>
+</html>
 
     <script>
         const LOCAL_BACKEND_URL = 'http://127.0.0.1:5000';
-        const CHAT_TIMEOUT_MS = 15000;
+        const CHAT_TIMEOUT_MS = 120000;
         const CHAT_INPUT_MAX_HEIGHT = 144;
         const API_URL = (() => {
             const { protocol, origin, hostname, port } = window.location;
             const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost';
             if ((protocol === 'http:' || protocol === 'https:') && (!isLocalHost || port === '5000')) {
-                return origin;
+                return '';
             }
             return LOCAL_BACKEND_URL;
         })();
         const chatMessages = document.getElementById('chatMessages');
         const chatInput = document.getElementById('chatInput');
         const sendButton = document.getElementById('sendButton');
-        let lastHardwareQuery = '';
         const conversationId = (() => {
             const storageKey = 'dreampc_conversation_id';
             let value = localStorage.getItem(storageKey);
@@ -276,22 +302,6 @@
             }
             return value;
         })();
-
-        function hasHardwareTerm(message) {
-            return /\b(rtx|gtx|geforce|radeon|rx\s?\d|ryzen|intel|core\s?i|ddr[45]|ram|memoria|memÃ³ria|ssd|nvme|fonte|placa[\s-]?mae|placa[\s-]?mÃ£e|cpu|gpu)\b/i.test(message);
-        }
-
-        function asksForExternalPrice(message) {
-            return /\b(newegg|pre[cÃ§]o|custa|valor)\b/i.test(message);
-        }
-
-        function buildBackendMessage(message) {
-            if (asksForExternalPrice(message) && !hasHardwareTerm(message) && lastHardwareQuery) {
-                return `Sobre esta peca: ${lastHardwareQuery}. ${message}`;
-            }
-
-            return message;
-        }
 
         function addMessage(content, isUser = false) {
             const messageDiv = document.createElement('div');
@@ -304,22 +314,6 @@
             messageDiv.appendChild(contentDiv);
             chatMessages.appendChild(messageDiv);
             chatMessages.scrollTop = chatMessages.scrollHeight;
-        }
-
-        function formatNeweggProducts(products) {
-            if (!Array.isArray(products) || products.length === 0) {
-                return '';
-            }
-
-            const lines = ['Precos consultados na Newegg:'];
-
-            products.slice(0, 3).forEach((item) => {
-                const title = item.title || 'Produto sem titulo';
-                const price = item.price ? `$${item.price}` : 'preco indisponivel';
-                lines.push(`- ${title} | ${price}`);
-            });
-
-            return lines.join('\n');
         }
 
         function showTyping(show) {
@@ -361,10 +355,6 @@
             if (!message) return;
 
             addMessage(message, true);
-            const backendMessage = buildBackendMessage(message);
-            if (hasHardwareTerm(message)) {
-                lastHardwareQuery = message;
-            }
             chatInput.value = '';
             resizeChatInput();
             sendButton.disabled = true;
@@ -381,7 +371,7 @@
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify({
-                        mensagem: backendMessage,
+                        mensagem: message,
                         conversation_id: conversationId
                     })
                 });
@@ -391,24 +381,23 @@
                 showTyping(false);
 
                 if (!response.ok || !data.success) {
-                    addMessage('Erro: ' + (data.error || 'Falha ao processar a mensagem.'));
+                    addMessage('Error: ' + (data.error || 'Failed to process the message.'));
                     return;
                 }
 
-                const botReply = data.response || data.resposta || 'Sem resposta do servidor.';
-                const neweggSummary = formatNeweggProducts(data.newegg_products);
-                addMessage(neweggSummary ? `${botReply}\n\n${neweggSummary}` : botReply);
+                const botReply = data.response || data.resposta || 'No response from the server.';
+                addMessage(botReply);
             } catch (error) {
                 showTyping(false);
                 if (error.name === 'AbortError') {
-                    addMessage('A resposta atingiu o limite de 15 segundos. Tente novamente.');
+                    addMessage('The response is taking longer than expected. Please try again.');
                     return;
                 }
                 const localHint = API_URL === LOCAL_BACKEND_URL
-                    ? ` Abra o site pelo backend em ${LOCAL_BACKEND_URL} ou verifique se ele esta rodando.`
+                    ? ` Open the site through the backend at ${LOCAL_BACKEND_URL} or check whether it is running.`
                     : '';
-                addMessage(`Erro ao conectar com o servidor em ${API_URL}.${localHint}`);
-                console.error('Erro:', error);
+                addMessage(`Error connecting to the server${API_URL ? ` at ${API_URL}` : ''}.${localHint}`);
+                console.error('Error:', error);
             } finally {
                 window.clearTimeout(timeoutId);
                 sendButton.disabled = false;

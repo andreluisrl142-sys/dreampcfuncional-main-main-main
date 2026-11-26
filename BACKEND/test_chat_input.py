@@ -25,6 +25,12 @@ class ChatInputTests(unittest.TestCase):
         self.assertIn("e.key === 'Enter' && !e.shiftKey", self.page)
         self.assertIn("e.preventDefault();", self.page)
 
+    def test_chat_copy_matches_technical_consultant_scope(self):
+        self.assertIn("MYDREAMPC TECHNICAL CONSULTANT", self.page)
+        self.assertIn("Type your technical question about PC building", self.page)
+        self.assertNotIn("formatNeweggProducts", self.page)
+        self.assertNotIn("lastHardwareQuery", self.page)
+
 
 if __name__ == "__main__":
     unittest.main()

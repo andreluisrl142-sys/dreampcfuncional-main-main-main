@@ -16,6 +16,12 @@ class LanguageDetectionTests(unittest.TestCase):
             "pt",
         )
 
+    def test_detects_short_english_power_supply_question(self):
+        self.assertEqual(
+            detect_response_language("Is a 700W power supply enough for an RTX 3080 and an i5-14400F"),
+            "en",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 const gabinetes = [
   {
-    nome: "Gabinete Mid Tower Aquario",
+    nome: "Mid Tower Aquarium Case",
     tamanho: "Mid-Tower",
     estilo: "Aquario",
     maxComprimentoGPU: 400,
@@ -8,7 +8,7 @@ const gabinetes = [
     maxEspessuraGPU: 75
   },
   {
-    nome: "Gabinete Mid Tower Mesh",
+    nome: "Mid Tower Mesh Case",
     tamanho: "Mid-Tower",
     estilo: "Mesh",
     maxComprimentoGPU: 360,
@@ -24,7 +24,7 @@ const gabinetes = [
     maxEspessuraGPU: 60
   },
   {
-    nome: "Gabinete Slim",
+    nome: "Slim Case",
     tamanho: "Slim",
     estilo: "Compacto",
     maxComprimentoGPU: 250,
@@ -32,7 +32,7 @@ const gabinetes = [
     maxEspessuraGPU: 45
   },
   {
-    nome: "Gabinete Full Tower Gamer",
+    nome: "Full Tower Gaming Case",
     tamanho: "Full-Tower",
     estilo: "Mesh",
     maxComprimentoGPU: 490,
@@ -40,7 +40,7 @@ const gabinetes = [
     maxEspessuraGPU: 95
   },
   {
-    nome: "Gabinete Aquario XL (Dual Chamber)",
+    nome: "XL Aquarium Case (Dual Chamber)",
     tamanho: "Mid/Full-Tower XL",
     estilo: "Aquario",
     maxComprimentoGPU: 460,
@@ -48,7 +48,7 @@ const gabinetes = [
     maxEspessuraGPU: 90
   },
   {
-    nome: "Gabinete Super Tower Entusiasta",
+    nome: "Enthusiast Super Tower Case",
     tamanho: "Super-Tower",
     estilo: "Modular",
     maxComprimentoGPU: 550,
@@ -56,7 +56,7 @@ const gabinetes = [
     maxEspessuraGPU: 110
   },
   {
-    nome: "Gabinete Mini-ITX Performance",
+    nome: "Mini-ITX Performance Case",
     tamanho: "Mini-ITX",
     estilo: "Sandwich",
     maxComprimentoGPU: 335,
@@ -70,32 +70,32 @@ function verificarGPU(placa, gabinete) {
 
   if (placa.comprimento > gabinete.maxComprimentoGPU) {
     problemas.push(
-      `Comprimento incompativel: GPU ${placa.comprimento}mm / gabinete ${gabinete.maxComprimentoGPU}mm`
+      `Incompatible length: GPU ${placa.comprimento}mm / case ${gabinete.maxComprimentoGPU}mm`
     );
   }
 
   if (placa.altura > gabinete.maxAlturaGPU) {
     problemas.push(
-      `Altura incompativel: GPU ${placa.altura}mm / gabinete ${gabinete.maxAlturaGPU}mm`
+      `Incompatible height: GPU ${placa.altura}mm / case ${gabinete.maxAlturaGPU}mm`
     );
   }
 
   if (placa.espessura > gabinete.maxEspessuraGPU) {
     problemas.push(
-      `Espessura incompativel: GPU ${placa.espessura}mm / gabinete ${gabinete.maxEspessuraGPU}mm`
+      `Incompatible thickness: GPU ${placa.espessura}mm / case ${gabinete.maxEspessuraGPU}mm`
     );
   }
 
   if (problemas.length === 0) {
     return {
       compativel: true,
-      mensagem: "GPU compativel com o gabinete"
+      mensagem: "GPU compatible with the case"
     };
   }
 
   return {
     compativel: false,
-    mensagem: "GPU incompatível",
+    mensagem: "GPU incompatible",
     problemas
   };
 }

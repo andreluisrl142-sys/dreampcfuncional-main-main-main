@@ -1,9 +1,9 @@
 ﻿<!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Simulador de Gargalo - CPU x GPU x RAM x SSD x ResoluÃ§Ã£o</title>
+  <title>Bottleneck Simulator - CPU x GPU x RAM x SSD x Resolution</title>
   <link rel="icon" type="image/png" href="icon12.png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
   <style>
@@ -24,7 +24,7 @@
     }
 
     html,body{
-      height:100%;
+      min-height:100%;
       margin:0;
       background:
         radial-gradient(1200px 600px at 10% 10%, rgba(10,30,60,0.4), transparent),
@@ -33,11 +33,15 @@
       color:var(--text);
     }
 
+    body{
+      padding:24px 16px calc(32px + env(safe-area-inset-bottom));
+    }
+
     .wrap{
-      max-width:1120px;
-      margin:40px auto;
-      padding:28px;
-      border-radius:18px;
+      width:min(100%, 560px);
+      margin:0 auto;
+      padding:22px;
+      border-radius:15px;
       background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
       box-shadow:0 8px 40px rgba(0,0,0,0.6), 0 0 18px rgba(37,176,255,0.04) inset;
       border:1px solid rgba(80,140,200,0.05);
@@ -51,9 +55,10 @@
     }
 
     h1{
-      font-size:30px;
+      font-size:clamp(28px, 8vw, 36px);
       margin:0;
       color:var(--text);
+      line-height:1.18;
       text-shadow:0 2px 12px rgba(37,176,255,0.18), 0 0 24px rgba(37,176,255,0.12);
     }
 
@@ -93,25 +98,27 @@
 
     form .row{
       display:grid;
-      grid-template-columns:1fr 1fr;
+      grid-template-columns:1fr;
       gap:14px;
       margin-bottom:12px;
     }
 
     label{
       display:block;
-      font-size:13px;
+      font-size:15px;
       color:var(--text);
-      margin-bottom:6px;
+      margin-bottom:8px;
     }
 
     select,input[type=number]{
       width:100%;
+      min-height:48px;
       padding:12px;
       border-radius:10px;
       border:1px solid rgba(255,255,255,0.04);
       background:#081425;
       color:var(--text);
+      font-size:16px;
     }
 
     .full{
@@ -120,7 +127,7 @@
 
     .custom-inputs{
       display:grid;
-      grid-template-columns:1fr 1fr;
+      grid-template-columns:1fr;
       gap:14px;
       margin-top:12px;
     }
@@ -181,7 +188,7 @@
 
     .grid2{
       display:grid;
-      grid-template-columns:minmax(0, 1.5fr) minmax(280px, 1fr);
+      grid-template-columns:1fr;
       gap:14px;
       margin-top:14px;
       align-items:start;
@@ -222,18 +229,46 @@
       text-align:center;
     }
 
-    @media (max-width:720px){
-      .wrap{margin:18px;padding:18px}
-      form .row,.grid2,.custom-inputs{grid-template-columns:1fr}
-      .card{padding:14px}
+    @media (min-width:760px){
+      .wrap{
+        width:min(100%, 760px);
+      }
+
+      form .row{
+        grid-template-columns:1fr 1fr;
+      }
+
+      .custom-inputs{
+        grid-template-columns:1fr 1fr;
+      }
+
+      .grid2{
+        grid-template-columns:minmax(0, 1.5fr) minmax(280px, 1fr);
+      }
+    }
+
+    @media (max-width:480px){
+      body{
+        padding:20px 16px calc(28px + env(safe-area-inset-bottom));
+      }
+
+      .wrap{
+        padding:20px;
+      }
+
+      .home-button{
+        margin-bottom:16px;
+      }
     }
   </style>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-L5N0XPPKL9"></script>
+  <script src="google-analytics.js"></script>
 </head>
 <body>
   <div class="wrap card">
-    <a class="home-button" href="index.html">Voltar</a>
+    <a class="home-button" href="index.html">Back</a>
     <header>
-      <h1>Simulador de Gargalo CPU x GPU</h1>
+      <h1>CPU x GPU Bottleneck Simulator</h1>
     </header>
 
     <form id="simForm" onsubmit="return false;">
@@ -249,7 +284,7 @@
         </div>
 
         <div>
-          <label for="ramFreq">RAM - FrequÃªncia (MHz)</label>
+          <label for="ramFreq">RAM - Frequency (MHz)</label>
           <input id="ramFreq" type="number" value="3200" min="800" max="7200">
         </div>
 
@@ -259,12 +294,12 @@
         </div>
 
         <div>
-          <label for="ssdLat">SSD LatÃªncia (ms)</label>
+          <label for="ssdLat">SSD Latency (ms)</label>
           <input id="ssdLat" type="number" step="0.01" value="0.2" min="0.01" max="50">
         </div>
 
         <div>
-          <label for="resolution">ResoluÃ§Ã£o</label>
+          <label for="resolution">Resolution</label>
           <select id="resolution">
             <option value="1080p">1080p</option>
             <option value="1440p">1440p</option>
@@ -275,7 +310,7 @@
         <div class="full custom-inputs" id="customInputs"></div>
 
         <div class="full">
-          <button id="btnCalc" class="primary" type="button">Calcular Gargalo</button>
+          <button id="btnCalc" class="primary" type="button">Calculate Bottleneck</button>
         </div>
       </div>
     </form>
@@ -285,7 +320,7 @@
         <div class="progressBar">
           <div id="progressFill" class="progressFill"></div>
         </div>
-        <div id="progressLabel" class="progressLabel">Gargalo: -</div>
+        <div id="progressLabel" class="progressLabel">Bottleneck: -</div>
       </div>
 
       <div class="grid2">
@@ -294,7 +329,7 @@
         </div>
         <div class="tableWrap">
           <table id="resultTable">
-            <thead><tr><th>Componente</th><th>Score</th></tr></thead>
+            <thead><tr><th>Component</th><th>Score</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -303,7 +338,7 @@
       <div style="margin-top:12px;color:var(--text)" id="recomendacoes"></div>
     </div>
 
-    <footer>VersÃ£o demo. Os simuladores ainda estÃ£o em fase de desenvolvimento.</footer>
+    <footer>Demo version. The simulators are still under development.</footer>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>

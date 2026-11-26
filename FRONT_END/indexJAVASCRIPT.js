@@ -57,15 +57,19 @@ function cloneOption(option) {
   return option.cloneNode(true);
 }
 
-function computeRecommendedPSU(breakdown, headroomPercent) {
+const PSU_HEADROOM_MIN = 30;
+const PSU_HEADROOM_MAX = 35;
+
+function computeRecommendedPSU(breakdown, headroomPercent = PSU_HEADROOM_MAX) {
   const totalPeak = sum(Object.values(breakdown));
-  const headroom = Math.max(0.15, Math.min(0.5, (headroomPercent || 30) / 100));
+  const headroom = Math.max(0.3, Math.min(0.35, (headroomPercent || PSU_HEADROOM_MAX) / 100));
   let raw = totalPeak * (1 + headroom);
 
   if (totalPeak < 300) raw = Math.max(raw, 450);
   if (totalPeak >= 300 && totalPeak < 500) raw = Math.max(raw, 550);
   if (totalPeak >= 500 && totalPeak < 700) raw = Math.max(raw, 650);
   if (totalPeak >= 700) raw = Math.max(raw, 850);
+  if (totalPeak >= 250) raw = Math.max(raw, 600);
 
   const sizes = [450, 500, 550, 600, 650, 700, 750, 850, 1000, 1200];
   for (const size of sizes) {
@@ -225,15 +229,15 @@ function verificarGPU(placa, gabinete) {
   const problemas = [];
 
   if (placa.comprimento > gabinete.maxComprimentoGPU) {
-    problemas.push(`Comprimento GPU ${placa.comprimento}mm / gabinete ${gabinete.maxComprimentoGPU}mm`);
+    problemas.push(`GPU length ${placa.comprimento}mm / case ${gabinete.maxComprimentoGPU}mm`);
   }
 
   if (placa.altura > gabinete.maxAlturaGPU) {
-    problemas.push(`Altura GPU ${placa.altura}mm / gabinete ${gabinete.maxAlturaGPU}mm`);
+    problemas.push(`GPU height ${placa.altura}mm / case ${gabinete.maxAlturaGPU}mm`);
   }
 
   if (placa.espessura > gabinete.maxEspessuraGPU) {
-    problemas.push(`Espessura GPU ${placa.espessura}mm / gabinete ${gabinete.maxEspessuraGPU}mm`);
+    problemas.push(`GPU thickness ${placa.espessura}mm / case ${gabinete.maxEspessuraGPU}mm`);
   }
 
   return {
@@ -409,25 +413,25 @@ function initPage() {
   }
 
   function updateAll() {
-    const headroom = Number(headroomInput.value) || 30;
     const { breakdown, priceList, raw } = readBreakdown();
+    const totalPeak = sum(Object.values(breakdown));
 
-    const recommendedPSU = computeRecommendedPSU(breakdown, headroom);
+    const recommendedPSU = computeRecommendedPSU(breakdown);
     recommendedPsuEl.textContent = `${recommendedPSU} W`;
-    psuReasonEl.textContent = `Estimated peak load: ${sum(Object.values(breakdown))} W - headroom ${headroom}%`;
+    psuReasonEl.textContent = `Estimated peak load: ${totalPeak} W - automatic headroom ${PSU_HEADROOM_MIN}-${PSU_HEADROOM_MAX}%`;
 
     const cpuSocket = raw.cpu.socket || "";
     const moboSocket = raw.mobo.socket || "";
 
     if (cpuSocket && moboSocket && cpuSocket !== moboSocket) {
-      compatibilityMsg.textContent = "Incompativel";
-      compatibilityDetails.textContent = `CPU socket ${cpuSocket} / placa-mae ${moboSocket}`;
+      compatibilityMsg.textContent = "Incompatible";
+      compatibilityDetails.textContent = `CPU socket ${cpuSocket} / motherboard ${moboSocket}`;
     } else if (cpuSocket && moboSocket) {
-      compatibilityMsg.textContent = "Compativel";
-      compatibilityDetails.textContent = `CPU e placa-mae compativeis: ${cpuSocket}`;
+      compatibilityMsg.textContent = "Compatible";
+      compatibilityDetails.textContent = `CPU and motherboard are compatible: ${cpuSocket}`;
     } else {
-      compatibilityMsg.textContent = "Aguardando selecao";
-      compatibilityDetails.textContent = "Escolha CPU e placa-mae para verificar o socket.";
+      compatibilityMsg.textContent = "Waiting for selection";
+      compatibilityDetails.textContent = "Select a CPU and motherboard to check the socket.";
     }
 
     const selectedGpuDimensions = inferGpuDimensions(raw.gpu);
@@ -436,15 +440,15 @@ function initPage() {
       const gpuResult = verificarGPU(selectedGpuDimensions, selectedCaseLimits);
 
       if (gpuResult.compativel) {
-        gpuCaseMsg.textContent = "Compativel";
-        gpuCaseDetails.textContent = `GPU cabe no ${selectedCaseLimits.nome}: ${selectedGpuDimensions.comprimento}x${selectedGpuDimensions.altura}x${selectedGpuDimensions.espessura}mm`;
+        gpuCaseMsg.textContent = "Compatible";
+        gpuCaseDetails.textContent = `GPU fits in ${selectedCaseLimits.nome}: ${selectedGpuDimensions.comprimento}x${selectedGpuDimensions.altura}x${selectedGpuDimensions.espessura}mm`;
       } else {
-        gpuCaseMsg.textContent = "Incompativel";
+        gpuCaseMsg.textContent = "Incompatible";
         gpuCaseDetails.textContent = gpuResult.problemas.join(" | ");
       }
     } else {
-      gpuCaseMsg.textContent = "Aguardando selecao";
-      gpuCaseDetails.textContent = "Escolha GPU e gabinete para verificar o espaco interno.";
+      gpuCaseMsg.textContent = "Waiting for selection";
+      gpuCaseDetails.textContent = "Select a GPU and case to check internal clearance.";
     }
 
     const total = sum(priceList);
@@ -460,7 +464,7 @@ function initPage() {
     const fpsEst = estimateGameFPS(cpuScore, gpuScore, ramScore, selectedGame);
     fpsEstEl.textContent = fpsEst ? `${fpsEst} FPS` : "-";
     if (fpsGameDetailEl) {
-      fpsGameDetailEl.textContent = `${selectedProfile.label} em 1080p - estimativa aproximada`;
+      fpsGameDetailEl.textContent = `${selectedProfile.label} at 1080p - approximate estimate`;
     }
 
     if (consumptionChart) {
@@ -491,8 +495,6 @@ function initPage() {
     if (gameSelect) {
       gameSelect.value = "valorant";
     }
-
-    headroomInput.value = 30;
     compatibilityMsg.textContent = "-";
     compatibilityDetails.textContent = "";
     gpuCaseMsg.textContent = "-";
@@ -503,7 +505,7 @@ function initPage() {
     priceBreakdownEl.textContent = "";
     fpsEstEl.textContent = "-";
     if (fpsGameDetailEl) {
-      fpsGameDetailEl.textContent = "Estimativa aproximada em 1080p";
+      fpsGameDetailEl.textContent = "Approximate estimate at 1080p";
     }
 
     if (consumptionChart) {

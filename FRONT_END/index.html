@@ -1,38 +1,41 @@
 ﻿<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DreamPC - PC Simulator</title>
+  <title>mydreampc - PC Simulator</title>
   <link rel="icon" type="image/png" href="icon12.png">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-L5N0XPPKL9"></script>
+  <script src="google-analytics.js"></script>
 </head>
 <body>
-  <nav class="top-actions" aria-label="Navegacao principal">
+  <nav class="top-actions" aria-label="Main navigation">
     <div class="top-actions__inner">
-      <a class="nav-brand" href="index.html" aria-label="DreamPC pagina inicial">
+      <a class="nav-brand" href="index.html" aria-label="mydreampc home page">
         <span class="nav-brand__icon" aria-hidden="true"></span>
-        <span>DreamPC</span>
+        <span>mydreampc</span>
       </a>
       <div class="nav-links">
         <details class="simulations-menu">
-          <summary>Simulacoes</summary>
+          <summary>Simulations</summary>
           <div class="simulations-menu__list">
-            <a href="calculaGargalo.html">Calculadora de gargalo</a>
-            <a href="compatibilidadeSSD.html">Compatibilidade do SSD</a>
-            <a href="compatibilidadeRAM.html">Compatibilidade da RAM</a>
+            <a href="calculaGargalo.html">Bottleneck Calculator</a>
+            <a href="compatibilidadeSSD.html">SSD Compatibility</a>
+            <a href="compatibilidadeRAM.html">RAM Compatibility</a>
           </div>
         </details>
         <a class="cta-btn" href="buy_amazon.html">Buy on Amazon</a>
         <a class="cta-btn" href="chatbot.html">Chatbot</a>
-        <a class="cta-btn" href="sobrenos.html">Sobre Nos</a>
+        <a class="cta-btn" href="sobrenos.html">About Us</a>
       </div>
     </div>
   </nav>
 
   <header>
-    <h1><img class="heading-icon" src="icon12.png" alt=""> DreamPC</h1>
+    <h1><img class="heading-icon" src="icon12.png" alt=""> mydreampc</h1>
+    <p>mydreampc is a simulator built to help you assemble a PC with more confidence, comparing parts, compatibility, power supply demand, and performance estimates before you buy.</p>
   </header>
 
 <main class="wrap">
@@ -45,7 +48,7 @@
           <div class="platform-filter">
             <span class="platform-filter__label">Platform</span>
             <div class="platform-filter__buttons">
-              <button type="button" class="platform-btn is-active" data-platform-filter="all">Todos</button>
+              <button type="button" class="platform-btn is-active" data-platform-filter="all">All</button>
               <button type="button" class="platform-btn" data-platform-filter="amd">AMD</button>
               <button type="button" class="platform-btn" data-platform-filter="intel">Intel</button>
             </div>
@@ -56,61 +59,61 @@
             <select id="gpu-select" aria-label="Graphics Card">
               <option value="">-- choose GPU --</option>
                <option value="rtx1050" data-power="75" data-score="45" data-price="150" data-vendor="nvidia">NVIDIA RTX 1050 (2GB VRAM)</option>
-              <option value="rtx1050ti" data-power="75" data-score="55" data-price="339" data-vendor="nvidia">NVIDIA RTX 1050 TI (4GB VRAM)</option>
-              <option value="rtx1060" data-power="120" data-score="85" data-price="299" data-vendor="nvidia">NVIDIA RTX 1060 (6GB VRAM)</option>
-              <option value="rtx1070" data-power="180" data-score="110" data-price="299" data-vendor="nvidia">NVIDIA RTX 1070 (8GB VRAM)</option>
-              <option value="rtx1070ti" data-power="115" data-score="115" data-price="395" data-vendor="nvidia">NVIDIA RTX 1070 TI (8GB VRAM)</option>
-              <option value="rtx1080" data-power="180" data-score="120" data-price="369" data-vendor="nvidia">NVIDIA RTX 1080 (8GB VRAM)</option>
+              <option value="rtx1050ti" data-power="75" data-score="55" data-price="339" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 1050 Ti 4 GB">NVIDIA RTX 1050 TI (4GB VRAM)</option>
+              <option value="rtx1060" data-power="120" data-score="85" data-price="299" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 1060 6 GB">NVIDIA RTX 1060 (6GB VRAM)</option>
+              <option value="rtx1070" data-power="180" data-score="110" data-price="299" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 1070">NVIDIA RTX 1070 (8GB VRAM)</option>
+              <option value="rtx1070ti" data-power="115" data-score="115" data-price="395" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 1070 Ti">NVIDIA RTX 1070 TI (8GB VRAM)</option>
+              <option value="rtx1080" data-power="180" data-score="120" data-price="369" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 1080">NVIDIA RTX 1080 (8GB VRAM)</option>
               <option value="rtx1080ti" data-power="250" data-score="155" data-price="399" data-vendor="nvidia">NVIDIA RTX 1080 TI (11GB VRAM)</option>
-              <option value="rtx2060" data-power="160" data-score="91" data-price="599"data-vendor="nvidia">NVIDIA RTX 2060 (6GB VRAM)</option>
-              <option value="rtx2060super" data-power="175" data-score="105" data-price="695" data-vendor="nvidia">NVIDIA RTX 2060 SUPER (8GB VRAM)</option>
+              <option value="rtx2060" data-power="160" data-score="91" data-price="599" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 2060">NVIDIA RTX 2060 (6GB VRAM)</option>
+              <option value="rtx2060super" data-power="175" data-score="105" data-price="695" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 2060 Super">NVIDIA RTX 2060 SUPER (8GB VRAM)</option>
               <option value="rtx2070" data-power="175" data-score="175" data-price="745" data-vendor="nvidia">NVIDIA RTX 2070 (8GB VRAM)</option>
               <option value="rtx2070super" data-power="215" data-score="135" data-price="745" data-vendor="nvidia">NVIDIA RTX 2070 SUPER (8GB VRAM)</option>
               <option value="rtx2080" data-power="215" data-score="120" data-price="725" data-vendor="nvidia">NVIDIA RTX 2080 (8GB VRAM)</option>
               <option value="rtx2080super" data-power="250" data-score="145" data-price="849" data-vendor="nvidia">NVIDIA RTX 2080 SUPER (8GB VRAM)</option>
               <option value="rtx2080ti" data-power="250" data-score="165" data-price="995" data-vendor="nvidia">NVIDIA RTX 2080 TI (11GB VRAM)</option>
-              <option value="rtx3050_6gb" data-power="150" data-price="210" data-score="155" data-vendor="nvidia">NVIDIA RTX 3050 (6GB VRAM)</option>
-              <option value="rtx3050_8gb" data-power="150" data-price="390" data-score="155" data-vendor="nvidia">NVIDIA RTX 3050 (8GB VRAM)</option>
-              <option value="rtx3060_8" data-price="580" data-power="170" data-score="125" data-vendor="nvidia">NVIDIA RTX 3060 (8GB VRAM)</option>
-              <option value="rtx3060_12" data-price="680" data-power="170" data-score="125" data-vendor="nvidia">NVIDIA RTX 3060 (12GB VRAM)</option>
-              <option value="rtx3060ti" data-price="579" data-power="200" data-score="125" data-vendor="nvidia">NVIDIA RTX 3060 TI (8GB VRAM)</option>
+              <option value="rtx3050_6gb" data-power="150" data-price="210" data-score="155" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 3050 6 GB">NVIDIA RTX 3050 (6GB VRAM)</option>
+              <option value="rtx3050_8gb" data-power="150" data-price="390" data-score="155" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 3050 8 GB">NVIDIA RTX 3050 (8GB VRAM)</option>
+              <option value="rtx3060_8" data-price="580" data-power="170" data-score="125" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 3060">NVIDIA RTX 3060 (8GB VRAM)</option>
+              <option value="rtx3060_12" data-price="680" data-power="170" data-score="125" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 3060 12 GB">NVIDIA RTX 3060 (12GB VRAM)</option>
+              <option value="rtx3060ti" data-price="579" data-power="200" data-score="125" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 3060 Ti 8 GB">NVIDIA RTX 3060 TI (8GB VRAM)</option>
               <option value="rtx3070" data-price="305" data-power="220" data-score="119" data-vendor="nvidia">NVIDIA RTX 3070 (8GB VRAM)</option>
-              <option value="rtx3070ti" data-price="285" data-power="200" data-score="128" data-vendor="nvidia">NVIDIA RTX 3070 TI (8GB VRAM)</option>
-              <option value="rtx3080_10" data-price="710" data-power="320" data-score="160" data-vendor="nvidia">NVIDIA RTX 3080 (10GB VRAM)</option>
+              <option value="rtx3070ti" data-price="285" data-power="200" data-score="128" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 3070 Ti 8 GB">NVIDIA RTX 3070 TI (8GB VRAM)</option>
+              <option value="rtx3080_10" data-price="710" data-power="320" data-score="160" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 3080 10 GB">NVIDIA RTX 3080 (10GB VRAM)</option>
               <option value="rtx3080ti" data-price="1250" data-power="350" data-score="175" data-vendor="nvidia">NVIDIA RTX 3080 TI (12GB VRAM)</option>
-              <option value="rtx3090" data-price="1935" data-power="350" data-score="190" data-vendor="nvidia">NVIDIA RTX 3090 (24GB VRAM)</option>
-              <option value="rtx4060" data-price="259" data-power="165" data-score="120" data-vendor="nvidia">NVIDIA RTX 4060 (8GB VRAM)</option>
-              <option value="rtx4060ti" data-price="433" data-power="160" data-score="200" data-vendor="nvidia">NVIDIA RTX 4060 TI (8GB VRAM)</option>
+              <option value="rtx3090" data-price="1935" data-power="350" data-score="190" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 3090 24 GB">NVIDIA RTX 3090 (24GB VRAM)</option>
+              <option value="rtx4060" data-price="259" data-power="165" data-score="120" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 4060 8 GB">NVIDIA RTX 4060 (8GB VRAM)</option>
+              <option value="rtx4060ti" data-price="433" data-power="160" data-score="200" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 4060 Ti">NVIDIA RTX 4060 TI (8GB VRAM)</option>
               <option value="rtx4070super" data-price="650" data-power="220" data-score="220" data-vendor="nvidia">NVIDIA RTX 4070 SUPER (12GB VRAM)</option>
-              <option value="rtx4070ti" data-price="1130" data-power="240" data-score="220" data-vendor="nvidia">NVIDIA RTX 4070 TI (12GB VRAM)</option>
+              <option value="rtx4070ti" data-price="1130" data-power="240" data-score="220" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 4070 Ti">NVIDIA RTX 4070 TI (12GB VRAM)</option>
               <option value="rtx4080_16gb" data-price="1500" data-power="320" data-score="320" data-vendor="nvidia">NVIDIA RTX 4080 (16GB VRAM)</option>
               <option value="rtx4080super" data-price="1700" data-power="320" data-score="330" data-vendor="nvidia">NVIDIA RTX 4080 SUPER (16GB VRAM)</option>
               <option value="rtx4090" data-price="4700" data-power="450" data-score="540" data-vendor="nvidia">NVIDIA RTX 4090 (24GB VRAM)</option>
-              <option value="rtx5060_8GB" data-price="469" data-power="140" data-score="150" data-vendor="nvidia">NVIDIA RTX 5060 (8GB VRAM)</option>
-              <option value="rtx5060ti_8GB" data-price="540" data-power="180" data-score="180" data-vendor="nvidia">NVIDIA RTX 5060 TI (8GB VRAM)</option>
-              <option value="rtx5060ti_16gb" data-price="800" data-power="180" data-score="185" data-vendor="nvidia">NVIDIA RTX 5060 TI (16GB VRAM)</option>
-              <option value="rtx5070ti_12gb" data-price="810" data-power="250" data-score="250" data-vendor="nvidia">NVIDIA RTX 5070 (12GB VRAM)</option>
-              <option value="rtx5070ti_16gb" data-price="1030" data-power="250" data-score="250" data-vendor="nvidia">NVIDIA RTX 5070 TI (16GB VRAM)</option>
-              <option value="rtx5080" data-price="1500" data-power="360" data-score="320" data-vendor="nvidia">NVIDIA RTX 5080 (16GB VRAM)</option>
-              <option value="rtx5090" data-price="4700" data-power="575" data-score="550" data-vendor="nvidia">NVIDIA RTX 5090 (32GB VRAM)</option>
-              <option value="rx5500xt" data-price="145" data-power="130" data-score="150" data-vendor="amd">AMD RX 5500 XT (8GB VRAM)</option>
-              <option value="rx5600xt" data-price="549" data-power="150" data-score="170" data-vendor="amd">AMD RX 5600 (6GB VRAM)</option>
-              <option value="rx5700xt" data-price="455" data-power="225" data-score="160" data-vendor="amd">AMD Radeon RX 5700 XT (8GB VRAM)</option>
+              <option value="rtx5060_8GB" data-price="469" data-power="140" data-score="150" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 5060 8 GB">NVIDIA RTX 5060 (8GB VRAM)</option>
+              <option value="rtx5060ti_8GB" data-price="540" data-power="180" data-score="180" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 5060 Ti 8 GB">NVIDIA RTX 5060 TI (8GB VRAM)</option>
+              <option value="rtx5060ti_16gb" data-price="800" data-power="180" data-score="185" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 5060 Ti 16 GB">NVIDIA RTX 5060 TI (16GB VRAM)</option>
+              <option value="rtx5070ti_12gb" data-price="933" data-power="250" data-score="250" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 5070 12 GB">NVIDIA RTX 5070 (12GB VRAM)</option>
+              <option value="rtx5070ti_16gb" data-price="1149" data-power="250" data-score="250" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 5070 Ti 16 GB">NVIDIA RTX 5070 TI (16GB VRAM)</option>
+              <option value="rtx5080" data-price="1500" data-power="360" data-score="320" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 5080 16 GB">NVIDIA RTX 5080 (16GB VRAM)</option>
+              <option value="rtx5090" data-price="4700" data-power="575" data-score="550" data-vendor="nvidia" data-amazon-names="NVIDIA RTX 5090">NVIDIA RTX 5090 (32GB VRAM)</option>
+              <option value="rx5500xt" data-price="145" data-power="130" data-score="150" data-vendor="amd" data-amazon-names="AMD RX 5500">AMD RX 5500 XT (8GB VRAM)</option>
+              <option value="rx5600xt" data-price="549" data-power="150" data-score="170" data-vendor="amd" data-amazon-names="AMD RX 5600">AMD RX 5600 (6GB VRAM)</option>
+              <option value="rx5700xt" data-price="455" data-power="225" data-score="160" data-vendor="amd" data-amazon-names="AMD RX 5700">AMD Radeon RX 5700 XT (8GB VRAM)</option>
               <option value="rx6400" data-price="350" data-power="53" data-score="156" data-vendor="amd">AMD Radeon RX 6400 (4GB VRAM)</option>
               <option value="rx6500xt" data-price="214" data-power="107" data-score="180" data-vendor="amd">AMD RX 6500 XT (6GB VRAM)</option>
-              <option value="rx6600" data-price="445" data-power="130" data-score="190" data-vendor="amd">AMD RX 6600 XT (8GB VRAM)</option>
-              <option value="rx6650xt" data-price="758" data-power="176" data-score="310" data-vendor="amd">AMD RX 6650 XT (8GB VRAM)</option>
+              <option value="rx6600" data-price="445" data-power="130" data-score="190" data-vendor="amd" data-amazon-names="AMD RX 6600">AMD RX 6600 XT (8GB VRAM)</option>
+              <option value="rx6650xt" data-price="758" data-power="176" data-score="310" data-vendor="amd" data-amazon-names="AMD RX 6650">AMD RX 6650 XT (8GB VRAM)</option>
               <option value="rx6700" data-price="778" data-power="170" data-score="390" data-vendor="amd">AMD RX 6700 (10GB VRAM)</option>
               <option value="rx6750xt" data-price="869" data-power="250" data-score="380" data-vendor="amd">AMD RX 6750 XT (12GB VRAM)</option>
-              <option value="rx6800xt" data-price="800" data-power="300" data-score="430" data-vendor="amd">AMD RX 6800 XT (16GB VRAM)</option>
-              <option value="rx6950xt" data-price="1258" data-power="335" data-score="500" data-vendor="amd">AMD RX 6950 XT (16GB VRAM)</option>
-              <option value="rx7600xt" data-price="665" data-power="165" data-score="300" data-vendor="amd">AMD RX 7600 XT (16GB VRAM)</option>
-              <option value="rx7700xt" data-price="559" data-power="245" data-score="400" data-vendor="amd">AMD RX 7700 XT (12GB VRAM)</option>
-              <option value="rx7800xt" data-price="872" data-power="450" data-score="460" data-vendor="amd">AMD RX 7800 XT (16GB VRAM)</option>
-              <option value="rx7900xt" data-price="930" data-power="579" data-score="550" data-vendor="amd">AMD RX 7900 XT (20GB VRAM)</option>
+              <option value="rx6800xt" data-price="800" data-power="300" data-score="430" data-vendor="amd" data-amazon-names="AMD RX 6800">AMD RX 6800 XT (16GB VRAM)</option>
+              <option value="rx6950xt" data-price="1258" data-power="335" data-score="500" data-vendor="amd" data-amazon-names="AMD RX 6950">AMD RX 6950 XT (16GB VRAM)</option>
+              <option value="rx7600xt" data-price="665" data-power="165" data-score="300" data-vendor="amd" data-amazon-names="AMD RX 7600">AMD RX 7600 XT (16GB VRAM)</option>
+              <option value="rx7700xt" data-price="559" data-power="245" data-score="400" data-vendor="amd" data-amazon-names="AMD RX 7700 XT">AMD RX 7700 XT (12GB VRAM)</option>
+              <option value="rx7800xt" data-price="872" data-power="450" data-score="460" data-vendor="amd" data-amazon-names="AMD RX 7800">AMD RX 7800 XT (16GB VRAM)</option>
+              <option value="rx7900xt" data-price="930" data-power="579" data-score="550" data-vendor="amd" data-amazon-names="AMD RX 7900">AMD RX 7900 XT (20GB VRAM)</option>
               <option value="rx7900xtx" data-price="900" data-power="355" data-score="550" data-vendor="amd">AMD RX 7900 XTX (24GB VRAM)</option>
-              <option value="rx9060xt" data-price="520" data-power="190" data-score="180" data-vendor="amd">AMD RX 9060 XT (16GB VRAM)</option>
-              <option value="rx9070xt" data-price="790" data-power="180" data-score="175" data-vendor="amd">AMD RX 9070 (16GB VRAM)</option>
+              <option value="rx9060xt" data-price="520" data-power="190" data-score="180" data-vendor="amd" data-amazon-names="AMD RX 9060 XT 16 GB">AMD RX 9060 XT (16GB VRAM)</option>
+              <option value="rx9070xt" data-price="650" data-power="180" data-score="175" data-vendor="amd" data-amazon-names="AMD RX 9070 16 GB">AMD RX 9070 (16GB VRAM)</option>
             </select>
           </div>
 
@@ -119,13 +122,13 @@
               <label for="cpu-select">CPU</label>
               <select id="cpu-select" aria-label="CPU">
                 <option value="">-- choose CPU --</option>
-                <option value="ryzen5_5500" data-price="90" data-socket="AM4" data-power="65" data-score="90" data-vendor="amd">ryzen 5 5500(65W)</option>
-                <option value="ryzen5_5600" data-price="142" data-socket="AM4" data-power="65" data-score="110" data-vendor="amd">Ryzen 5 5600 (65W)</option>
-                <option value="ryzen5_5600X" data-price="148" data-socket="AM4" data-power="65" data-score="105" data-vendor="amd">Ryzen 5 5600X  (65W)</option>
-                <option value="ryzen5_5600XD" data-price="178" data-socket="AM4" data-power="104" data-score="140" data-vendor="amd">Ryzen 5 5600X3D (104W)</option>
-                <option value="ryzen5_5600G" data-price="219" data-socket="AM4" data-power="65" data-score="100" data-vendor="amd">Ryzen 5 5600G (65W)</option>
-                <option value="ryzen5_5600GT" data-price="179" data-socket="AM4" data-power="65" data-score="120" data-vendor="amd">Ryzen 5 5600GT (65W)</option>
-                <option value="ryzen7_5700" data-price="179" data-socket="AM4" data-power="65" data-score="130" data-vendor="amd">Ryzen 5 5700(65W)</option>
+                <option value="ryzen5_5500" data-price="90" data-socket="AM4" data-power="65" data-score="90" data-vendor="amd" data-amazon-names="Ryzen 5 5500">ryzen 5 5500(65W)</option>
+                <option value="ryzen5_5600" data-price="142" data-socket="AM4" data-power="65" data-score="110" data-vendor="amd" data-amazon-names="Ryzen 5 5600">Ryzen 5 5600 (65W)</option>
+                <option value="ryzen5_5600X" data-price="148" data-socket="AM4" data-power="65" data-score="105" data-vendor="amd" data-amazon-names="Ryzen 5 5600X">Ryzen 5 5600X  (65W)</option>
+                <option value="ryzen5_5600XD" data-price="178" data-socket="AM4" data-power="104" data-score="140" data-vendor="amd" data-amazon-names="Ryzen 5 5600X3D">Ryzen 5 5600X3D (104W)</option>
+                <option value="ryzen5_5600G" data-price="219" data-socket="AM4" data-power="65" data-score="100" data-vendor="amd" data-amazon-names="Ryzen 5 5600G">Ryzen 5 5600G (65W)</option>
+                <option value="ryzen5_5600GT" data-price="179" data-socket="AM4" data-power="65" data-score="120" data-vendor="amd" data-amazon-names="Ryzen 5 5600GT">Ryzen 5 5600GT (65W)</option>
+                <option value="ryzen7_5700" data-price="179" data-socket="AM4" data-power="65" data-score="130" data-vendor="amd" data-amazon-names="Ryzen 7 5700">Ryzen 5 5700(65W)</option>
                 <option value="ryzen7_5700X" data-price="172" data-socket="AM4" data-power="65" data-score="140" data-vendor="amd">Ryzen 7 5700X(65W)</option>
                 <option value="ryzen5_5700X3D" data-price="360" data-socket="AM4" data-power="105" data-score="160" data-vendor="amd">Ryzen 5 5700X3D (105W)</option>
                 <option value="ryzen5_5700G" data-price="191" data-socket="AM4" data-power="65" data-score="110" data-vendor="amd">Ryzen 5 5700G(65W)</option>
@@ -133,42 +136,42 @@
                 <option value="ryzen7_5800X3D" data-price="350" data-socket="AM4" data-power="105" data-score="180" data-vendor="amd">Ryzen 5 5800X3D</option>
                 <option value="ryzen9_5900" data-price="311" data-socket="AM4" data-power="65" data-score="185" data-vendor="amd">Ryzen 9 5900 (65W)</option>
                 <option value="ryzen9_5900x" data-price="270" data-socket="AM4" data-power="105" data-score="215" data-vendor="amd">Ryzen 9 5900X (105W)</option>
-                <option value="ryzen7_7700" data-price="320" data-socket="AM5" data-power="65" data-score="170" data-vendor="amd">Ryzen 7 7700 (105W)</option>
+                <option value="ryzen7_7700" data-price="320" data-socket="AM5" data-power="65" data-score="170" data-vendor="amd" data-amazon-names="Ryzen 7 7700">Ryzen 7 7700 (105W)</option>
                 <option value="ryzen7_7700x" data-price="240" data-socket="AM5" data-power="105" data-score="300" data-vendor="amd">Ryzen 7 7700X (120W)</option>
-                <option value="ryzen7_7800x3d" data-price="390" data-socket="AM5" data-power="120" data-score="280" data-vendor="amd">Ryzen 7 7800X3D (120W)</option>
-                <option value="ryzen7_9700X" data-price="340" data-socket="AM5" data-power="120" data-score="280" data-vendor="amd">Ryzen 7 9800X (120W)</option>
+                <option value="ryzen7_7800x3d" data-price="390" data-socket="AM5" data-power="120" data-score="280" data-vendor="amd" data-amazon-names="Ryzen 7 7800X3D">Ryzen 7 7800X3D (120W)</option>
+                <option value="ryzen7_9700X" data-price="340" data-socket="AM5" data-power="120" data-score="280" data-vendor="amd" data-amazon-names="Ryzen 7 9700X">Ryzen 7 9800X (120W)</option>
                 <option value="ryzen9_9900" data-price="400" data-socket="AM5" data-power="120" data-score="420" data-vendor="amd">Ryzen 9 9900(120w)</option>
-                <option value="ryzen9_9900X" data-price="400" data-socket="AM5" data-power="170" data-score="420" data-vendor="amd">Ryzen 9 9900X (170W)</option>
-                <option value="ryzen9_9950X" data-price="550" data-socket="AM5" data-power="170" data-score="450" data-vendor="amd">Ryzen 9 9950X(170W)</option>
+                <option value="ryzen9_9900X" data-price="400" data-socket="AM5" data-power="170" data-score="420" data-vendor="amd" data-amazon-names="Ryzen 9 9900X">Ryzen 9 9900X (170W)</option>
+                <option value="ryzen9_9950X" data-price="550" data-socket="AM5" data-power="170" data-score="450" data-vendor="amd" data-amazon-names="Ryzen 9 9950X">Ryzen 9 9950X(170W)</option>
                 <option value="ryzen9_9950X3D" data-price="700" data-socket="AM5" data-power="170" data-score="495" data-vendor="amd">Ryzen 9 9950X3D (170W)</option>
-                <option value="i7_14700k" data-price="380" data-socket="LGA1700" data-power="250" data-score="200" data-vendor="intel">Intel i7-14700K (250W)</option>
+                <option value="i7_14700k" data-price="380" data-socket="LGA1700" data-power="250" data-score="200" data-vendor="intel" data-amazon-names="Intel Core i7-14700K">Intel i7-14700K (250W)</option>
                 <option value="i7_13700k" data-price="450" data-socket="LGA1700" data-power="125" data-score="280" data-vendor="intel">Core i7-13700K (125W)</option>
                 <option value="i7_13700f" data-price="328" data-socket="LGA1700" data-power="65" data-score="260" data-vendor="intel">Core i7-13700F (65W)</option>
                 <option value="i7_12700k" data-price="285" data-socket="LGA1700" data-power="125" data-score="220" data-vendor="intel">Core i7-12700K (125W)</option>
                 <option value="i7_12700f" data-price="303" data-socket="LGA1700" data-power="65" data-score="195" data-vendor="intel">Core i7-12700F (65W)</option>
                 <option value="i7_11700k" data-price="276" data-socket="LGA1200" data-power="125" data-score="220" data-vendor="intel">Core i7-11700K (125W)</option>
-                <option value="i7_11700kf" data-price="242" data-socket="LGA1200" data-power="125" data-score="220" data-vendor="intel">Core i7-11700KF (125W)</option>
+                <option value="i7_11700kf" data-price="242" data-socket="LGA1200" data-power="125" data-score="220" data-vendor="intel" data-amazon-names="Intel Core i7-11700KF">Core i7-11700KF (125W)</option>
                 <option value="i7_11700" data-price="244" data-socket="LGA1200" data-power="65" data-score="190" data-vendor="intel">Core i7-11700 (65W)</option>
                 <option value="i7_11700f" data-price="329" data-socket="LGA1200" data-power="65" data-score="185" data-vendor="intel">Core i7-11700F (65W)</option>
                 <option value="i7_10700" data-price="157" data-socket="LGA1200" data-power="65" data-score="170" data-vendor="intel">Core i7-10700 (65W)</option>
                 <option value="i7_10700f" data-price="156" data-socket="LGA1200" data-power="65" data-score="165" data-vendor="intel">Core i7-10700F (65W)</option>
-                <option value="i7_9700k" data-price="159" data-socket="LGA1151" data-power="95" data-score="195" data-vendor="intel">Core i7-9700K (95W)</option>
+                <option value="i7_9700k" data-price="159" data-socket="LGA1151" data-power="95" data-score="195" data-vendor="intel" data-amazon-names="Intel Core i7-9700K">Core i7-9700K (95W)</option>
                 <option value="i7_9700f" data-price="144" data-socket="LGA1151" data-power="65" data-score="185" data-vendor="intel">Core i7-9700F (65W)</option>
                 <option value="i7_9700" data-price="180" data-socket="LGA1151" data-power="65" data-score="175" data-vendor="intel">Core i7-9700 (65W)</option>
                 <option value="i7_8700k" data-price="138" data-socket="LGA1151" data-power="95" data-score="160" data-vendor="intel">Core i7-8700K (95W)</option>
                 <option value="i7_8700" data-price="133" data-socket="LGA1151" data-power="65" data-score="150" data-vendor="intel">Core i7-8700 (65W)</option>
                 <option value="i5_14600k" data-price="244" data-socket="LGA1700" data-power="125" data-score="220" data-vendor="intel">Core i5-14600K (125W)</option>
-                <option value="i5_14400f" data-price="223" data-socket="LGA1700" data-power="65" data-score="150" data-vendor="intel">Core i5-14400F (65W)</option>
-                <option value="i5_13600k" data-price="322" data-socket="LGA1700" data-power="125" data-score="250" data-vendor="intel">Core i5-13600K (125W)</option>
+                <option value="i5_14400f" data-price="223" data-socket="LGA1700" data-power="65" data-score="150" data-vendor="intel" data-amazon-names="Intel Core i5-14400F">Core i5-14400F (65W)</option>
+                <option value="i5_13600k" data-price="322" data-socket="LGA1700" data-power="125" data-score="250" data-vendor="intel" data-amazon-names="Intel Core i5-13600K">Core i5-13600K (125W)</option>
                 <option value="i5_13400f" data-price="186" data-socket="LGA1700" data-power="65" data-score="140" data-vendor="intel">Core i5-13400F (65W)</option>
-                <option value="i5_12600k" data-price="349" data-socket="LGA1700" data-power="125" data-score="180" data-vendor="intel">Core i5-12600K (125W)</option>
+                <option value="i5_12600k" data-price="349" data-socket="LGA1700" data-power="125" data-score="180" data-vendor="intel" data-amazon-names="Intel Core i5-12600K">Core i5-12600K (125W)</option>
                 <option value="i5_12400f" data-price="179" data-socket="LGA1700" data-power="65" data-score="120" data-vendor="intel">Core i5-12400F (65W)</option>
-                <option value="i5_11600k" data-price="210" data-socket="LGA1200" data-power="125" data-score="150" data-vendor="intel">Core i5-11600K (125W)</option>
+                <option value="i5_11600k" data-price="210" data-socket="LGA1200" data-power="125" data-score="150" data-vendor="intel" data-amazon-names="Intel Core i5-11600K">Core i5-11600K (125W)</option>
                 <option value="i5_11600kf" data-price="142" data-socket="LGA1200" data-power="125" data-score="150" data-vendor="intel">Core i5-11600KF (125W)</option>
                 <option value="i5_11400f" data-price="187" data-socket="LGA1200" data-power="65" data-score="110" data-vendor="intel">Core i5-11400F (65W)</option>
                 <option value="i5_11400" data-price="182" data-socket="LGA1200" data-power="65" data-score="110" data-vendor="intel">Core i5-11400 (65W)</option>
                 <option value="i5_10600k" data-price="171" data-socket="LGA1200" data-power="125" data-score="120" data-vendor="intel">Core i5-10600K (125W)</option>
-                <option value="i5_10400f" data-price="100" data-socket="LGA1200" data-power="65" data-score="90" data-vendor="intel">Core i5-10400F (65W)</option>
+                <option value="i5_10400f" data-price="100" data-socket="LGA1200" data-power="65" data-score="90" data-vendor="intel" data-amazon-names="Intel Core i5-10400F">Core i5-10400F (65W)</option>
                 <option value="i5_10400" data-price="180" data-socket="LGA1200" data-power="65" data-score="90" data-vendor="intel">Core i5-10400 (65W)</option>
                 <option value="i5_9600k" data-price="162" data-socket="LGA1151" data-power="95" data-score="135" data-vendor="intel">Core i5-9600K (95W)</option>
                 <option value="i5_9600kf" data-price="86" data-socket="LGA1151" data-power="95" data-score="140" data-vendor="intel">Core i5-9600KF (95W)</option>
@@ -176,7 +179,7 @@
                 <option value="i5_8500" data-price="95" data-socket="LGA1151" data-power="65" data-score="110" data-vendor="intel">Core i5-8500 (65W)</option>
                 <option value="i5_8400" data-price="72" data-socket="LGA1151" data-power="65" data-score="100" data-vendor="intel">Core i5-8400 (65W)</option>
                <option value="i9_14900k" data-price="500" data-socket="LGA1700" data-power="125" data-score="380" data-vendor="intel">Core i9-14900K (125W)</option>
-                <option value="i9_14900kf" data-price="470" data-socket="LGA1700" data-power="125" data-score="380" data-vendor="intel">Core i9-14900KF (125W)</option>
+                <option value="i9_14900kf" data-price="470" data-socket="LGA1700" data-power="125" data-score="380" data-vendor="intel" data-amazon-names="Intel Core i9-14900KF">Core i9-14900KF (125W)</option>
                 <option value="i9_13900k" data-price="389" data-socket="LGA1700" data-power="125" data-score="360" data-vendor="intel">Core i9-13900K (125W)</option>
                 <option value="i9_12900k" data-price="430" data-socket="LGA1700" data-power="125" data-score="320" data-vendor="intel">Core i9-12900K (125W)</option>
                 <option value="i9_12900f" data-price="449" data-socket="LGA1700" data-power="65" data-score="300" data-vendor="intel">Core i9-12900F (65W)</option>
@@ -196,26 +199,26 @@
               <select id="mobo-select" aria-label="Motherboard">
                 <option value="">-- choose motherboard --</option>
                 <option value="x570" data-price="173" data-power="50" data-socket="AM4">Chipset X570 (AM4)</option>
-                <option value="a520" data-price="70" data-power="50" data-socket="AM4">Chipset A520 (AM4)</option>
+                <option value="a520" data-price="70" data-power="50" data-socket="AM4" data-amazon-names="A520 Plus|A520M">Chipset A520 (AM4)</option>
                 <option value="x470" data-price="135" data-power="50" data-socket="AM4">Chipset X470 (AM4)</option>
-                <option value="b450" data-price="80" data-power="45" data-socket="AM4">Chipset AMD B-450 AM4</option>
-                <option value="b550" data-price="110" data-power="50" data-socket="AM4">Chipset AMD B-550 AM4</option>
-                <option value="b650" data-price="120" data-power="50" data-socket="AM5">Chipset AMD B-650 AM5</option>
+                <option value="b450" data-price="80" data-power="45" data-socket="AM4" data-amazon-names="B450M">Chipset AMD B-450 AM4</option>
+                <option value="b550" data-price="110" data-power="50" data-socket="AM4" data-amazon-names="B550">Chipset AMD B-550 AM4</option>
+                <option value="b650" data-price="120" data-power="50" data-socket="AM5" data-amazon-names="B650">Chipset AMD B-650 AM5</option>
                 <option value="B650EX" data-price="110" data-power="60" data-socket="AM5">Chipse AMD B-650EX AM5</option>
-                <option value="x670" data-price="432" data-power="70" data-socket="AM5">Chipset MSI X670 (AM5)</option>
-                <option value="x670e" data-price="770" data-power="50" data-socket="AM5">Chipset X670E (AM5)</option>
-                <option value="a620" data-price="130" data-power="50" data-socket="AM5">Chipset A620 (AM5)</option>
-                <option value="x870e" data-price="550" data-power="50" data-socket="AM5">Chipset X870E (AM5)</option>
-                <option value="x870" data-price="229" data-power="50" data-socket="AM5">Chipset X870 (AM5) </option>
-                <option value="b850" data-price="210" data-power="50" data-socket="AM5">Chipset B850 (AM5)</option>
-                <option value="z790" data-price="190" data-power="70" data-socket="LGA1700">Chipset Z790 (LGA1700)</option>
-                <option value="z690" data-price="218" data-power="50" data-socket="LGA1700">Chipset Z690 (LGA 1700)</option>
-                <option value="b760" data-price="100" data-power="50" data-socket="LGA1700">Chipset B760 (LGA 1700)</option>
-                <option value="b660" data-price="229" data-power="50" data-socket="LGA1700">Chipset B660 (LGA 1700)</option>
+                <option value="x670" data-price="432" data-power="70" data-socket="AM5" data-amazon-names="X670">Chipset MSI X670 (AM5)</option>
+                <option value="x670e" data-price="770" data-power="50" data-socket="AM5" data-amazon-names="X670E">Chipset X670E (AM5)</option>
+                <option value="a620" data-price="130" data-power="50" data-socket="AM5" data-amazon-names="A620">Chipset A620 (AM5)</option>
+                <option value="x870e" data-price="550" data-power="50" data-socket="AM5" data-amazon-names="X870E">Chipset X870E (AM5)</option>
+                <option value="x870" data-price="229" data-power="50" data-socket="AM5" data-amazon-names="X870">Chipset X870 (AM5) </option>
+                <option value="b850" data-price="210" data-power="50" data-socket="AM5" data-amazon-names="B850">Chipset B850 (AM5)</option>
+                <option value="z790" data-price="190" data-power="70" data-socket="LGA1700" data-amazon-names="Z790">Chipset Z790 (LGA1700)</option>
+                <option value="z690" data-price="218" data-power="50" data-socket="LGA1700" data-amazon-names="Z690">Chipset Z690 (LGA 1700)</option>
+                <option value="b760" data-price="100" data-power="50" data-socket="LGA1700" data-amazon-names="B760">Chipset B760 (LGA 1700)</option>
+                <option value="b660" data-price="229" data-power="50" data-socket="LGA1700" data-amazon-names="B660">Chipset B660 (LGA 1700)</option>
                 <option value="h770" data-price="317" data-power="50" data-socket="LGA1700">Chipset H770 (LGA 1700)</option>
-                <option value="h610" data-price="129" data-power="50" data-socket="LGA1700">Chipset H610 (LGA 1700)</option>
-                <option value="z590" data-price="260" data-power="50" data-socket="LGA1200">Chipset Z590 (LGA1200)</option>
-                <option value="z490" data-price="168" data-power="50" data-socket="LGA1200">Chipset Z490 (LGA1200)</option>
+                <option value="h610" data-price="129" data-power="50" data-socket="LGA1700" data-amazon-names="H610">Chipset H610 (LGA 1700)</option>
+                <option value="z590" data-price="260" data-power="50" data-socket="LGA1200" data-amazon-names="Z590">Chipset Z590 (LGA1200)</option>
+                <option value="z490" data-price="168" data-power="50" data-socket="LGA1200" data-amazon-names="Z490">Chipset Z490 (LGA1200)</option>
                 <option value="b560" data-price="110" data-power="50" data-socket="LGA1200">Chipset B560 (LGA1200)</option>
                 <option value="asrock_h510m_hdv_m2_se" data-price="94.31" data-power="50" data-socket="LGA1200">ASRock H510M-HDV/M.2 SE (LGA1200)</option>
                 <option value="asrock_h470m_hvs" data-price="59.99" data-power="50" data-socket="LGA1200">ASRock H470M-HVS (LGA1200)</option>
@@ -233,13 +236,13 @@
               <label for="ram-select">RAM</label>
               <select id="ram-select" aria-label="Memory RAM">
                 <option value="">-- choose RAM --</option>
-                <option value="8gb_ddr4_3200" data-price="60" data-power="4" data-score="65" data-ram-speed="3200" data-ram-type="DDR4" data-skill="1x8">8 GB DDR4 3200</option>
-                <option value="16gb_ddr4_3200" data-price="170" data-power="4" data-score="65" data-ram-speed="3200" data-ram-type="DDR4" data-kit="2x8">16GB (2x8GB) DDR4 3200MHz</option>
-              <option value="32gb_ddr4_3200" data-price="210" data-power="6" data-score="75" data-ram-speed="3200" data-ram-type="DDR4" data-kit="2x16">32GB (2x16GB) DDR4 3200MHz</option>
+                <option value="8gb_ddr4_3200" data-price="60" data-power="4" data-score="65" data-ram-speed="3200" data-ram-type="DDR4" data-skill="1x8" data-amazon-names="8 GB DDR4 3200">8 GB DDR4 3200</option>
+                <option value="16gb_ddr4_3200" data-price="170" data-power="4" data-score="65" data-ram-speed="3200" data-ram-type="DDR4" data-kit="2x8" data-amazon-names="16 GB RAM 3200">16GB (2x8GB) DDR4 3200MHz</option>
+              <option value="32gb_ddr4_3200" data-price="210" data-power="6" data-score="75" data-ram-speed="3200" data-ram-type="DDR4" data-kit="2x16" data-amazon-names="2x16 32 GB DDR4 3200">32GB (2x16GB) DDR4 3200MHz</option>
                <option value="32gb_ddr4_3600" data-price="240" data-power="7" data-score="78" data-ram-speed="3600" data-ram-type="DDR4" data-kit="2x16">32GB (2x16GB) DDR4 3600MHz</option>
                <option value="32gb_ddr5_6000" data-price="600" data-power="12" data-score="95" data-ram-speed="6000" data-ram-type="DDR5" data-kit="2x16">32GB (2x16GB) DDR5 6000MHz</option>
                <option value="32gb_ddr5_6400" data-price="400" data-power="14" data-score="98" data-ram-speed="6400" data-ram-type="DDR5" data-kit="2x16">32GB (2x16GB) DDR5 6400MHz</option>
-              <option value="64gb_ddr5_6000" data-price="1050" data-power="15" data-score="125" data-ram-speed="6000" data-ram-type="DDR5" data-kit="2x32">64GB (2x32GB) DDR5 6000MHz</option>
+              <option value="64gb_ddr5_6000" data-price="1050" data-power="15" data-score="125" data-ram-speed="6000" data-ram-type="DDR5" data-kit="2x32" data-amazon-names="64 GB DDR5 6000">64GB (2x32GB) DDR5 6000MHz</option>
               <option value="64gb_ddr5_6400" data-price="1140" data-power="16" data-score="135" data-ram-speed="6400" data-ram-type="DDR5" data-kit="2x32">64GB (2x32GB) DDR5 6400MHz</option>
                <option  value="128_DDR5" data-price="3300" data-power="20" data-score="145" data-ram-speed="6000" data-ram-type="DDR5" data-kit="2x64">128GB (2x64) DDR5 6000</option>
               </select>
@@ -249,13 +252,13 @@
               <label for="storage-select">Secondary Storage (SSD)</label>
               <select id="storage-select" aria-label="Secondary storage">
                 <option value="">-- choose storage --</option>
-                <option value="nvme_512" data-price="90" data-power="5" data-capacity="512" data-pcie-gen="3.0">NMVMe 512 PCIEe 3.0</option>
-                <option value="nvme_512" data-price="200" data-power="5" data-capacity="512" data-pcie-gen="4.0">NVMe 512GB PCIEe 4.0 </option>
-                <option value="nvme_1tb" data-price="150" data-power="5" data-capacity="1000" data-pcie-gen="4.0">NVMe 1TB PCIe 4.0</option>
-                <option value="nvme_2tb" data-price="230"data-power=10 data-capacity="2000" data-pcie-gen="4.0">NVMe 2TB PCIe 4.0</option>
-                <option value="nvme_2tb" data-price="332" data-power="10" data-capaci="2000" data-price-gen="5.0">NVMe 2tb PCIe 5.0</option>
-               <option value="nvme_4tb" data-price="479" data-power="15" data-capacity="4000" data-pcie-gen="5.0">NVMe 4TB PCIe 5.0</option>
-                <option value="nvme_8tb" data-price="1900" data-power="20" data-capacity="8000" data-pcie-gen="5.0">NVMe 8TB PCIe 5.0</option>
+                <option value="nvme_512" data-price="90" data-power="5" data-capacity="512" data-pcie-gen="3.0" data-amazon-names="SSD 512 GB PCIe 3.0">NMVMe 512 PCIEe 3.0</option>
+                <option value="nvme_512" data-price="200" data-power="5" data-capacity="512" data-pcie-gen="4.0" data-amazon-names="SSD 512 GB PCIe 4.0">NVMe 512GB PCIEe 4.0 </option>
+                <option value="nvme_1tb" data-price="150" data-power="5" data-capacity="1000" data-pcie-gen="4.0" data-amazon-names="SSD 1 TB PCIe 4.0">NVMe 1TB PCIe 4.0</option>
+                <option value="nvme_2tb" data-price="230" data-power="10" data-capacity="2000" data-pcie-gen="4.0" data-amazon-names="SSD 2 TB PCIe 4.0">NVMe 2TB PCIe 4.0</option>
+                <option value="nvme_2tb" data-price="332" data-power="10" data-capaci="2000" data-price-gen="5.0" data-amazon-names="SSD 2 TB PCIe 5.0">NVMe 2tb PCIe 5.0</option>
+               <option value="nvme_4tb" data-price="479" data-power="15" data-capacity="4000" data-pcie-gen="5.0" data-amazon-names="SSD 4 TB PCIe 5.0">NVMe 4TB PCIe 5.0</option>
+                <option value="nvme_8tb" data-price="1900" data-power="20" data-capacity="8000" data-pcie-gen="5.0" data-amazon-names="SSD 8 TB PCIe 5.0">NVMe 8TB PCIe 5.0</option>
               </select>
             </div>
           </div>
@@ -265,10 +268,10 @@
               <label for="cooler-select">Cooler</label>
               <select id="cooler-select" aria-label="Cooler">
                 <option value="">-- choose cooler --</option>
-                <option value="air_120" data-price="40" data-power="5">Air Cooler 120mm </option>
+                <option value="air_120" data-price="40" data-power="5" data-amazon-names="Air cooler">Air Cooler 120mm </option>
                 <option value="watherAIO_120" data-price="77" data-power="15">Wather Cooler 120mm</option>
-                <option value="watherAIO_240" data-price="80" data-power="20">Wather Cooler 240mm</option>
-                <option value="watherAIO_340" data-price="90" data-power="25">Wather Cooler 360mm</option>
+                <option value="watherAIO_240" data-price="80" data-power="20" data-amazon-names="Water cooler 240mm">Wather Cooler 240mm</option>
+                <option value="watherAIO_340" data-price="90" data-power="25" data-amazon-names="Water cooler 360mm">Wather Cooler 360mm</option>
               </select>
             </div>
 
@@ -276,14 +279,14 @@
               <label for="case-select">Case</label>
               <select id="case-select" aria-label="Case">
                 <option value="">-- choose case --</option>
-                <option value="mid_tower_aquario" data-price="100" data-power="0" data-tamanho="Mid-Tower" data-estilo="Aquario" data-max-comprimento-gpu="400" data-max-altura-gpu="175" data-max-espessura-gpu="75">Gabinete Mid Tower Aquario</option>
-                <option value="mid_tower_mesh" data-price="130" data-power="0" data-tamanho="Mid-Tower" data-estilo="Mesh" data-max-comprimento-gpu="360" data-max-altura-gpu="165" data-max-espessura-gpu="70">Gabinete Mid Tower Mesh</option>
-                <option value="mini_tower_mesh" data-price="90" data-power="0" data-tamanho="Mini-Tower" data-estilo="Mesh" data-max-comprimento-gpu="300" data-max-altura-gpu="145" data-max-espessura-gpu="60">Mini Tower Mesh</option>
-                <option value="gabinete_slim" data-price="75" data-power="0" data-tamanho="Slim" data-estilo="Compacto" data-max-comprimento-gpu="250" data-max-altura-gpu="120" data-max-espessura-gpu="45">Gabinete Slim</option>
-                <option value="full_tower_gamer" data-price="180" data-power="0" data-tamanho="Full-Tower" data-estilo="Mesh" data-max-comprimento-gpu="490" data-max-altura-gpu="195" data-max-espessura-gpu="95">Gabinete Full Tower Gamer</option>
-                <option value="aquario_xl_dual_chamber" data-price="210" data-power="0" data-tamanho="Mid/Full-Tower XL" data-estilo="Aquario" data-max-comprimento-gpu="460" data-max-altura-gpu="190" data-max-espessura-gpu="90">Gabinete Aquario XL (Dual Chamber)</option>
-                <option value="super_tower_entusiasta" data-price="300" data-power="0" data-tamanho="Super-Tower" data-estilo="Modular" data-max-comprimento-gpu="550" data-max-altura-gpu="210" data-max-espessura-gpu="110">Gabinete Super Tower Entusiasta</option>
-                <option value="mini_itx_performance" data-price="160" data-power="0" data-tamanho="Mini-ITX" data-estilo="Sandwich" data-max-comprimento-gpu="335" data-max-altura-gpu="140" data-max-espessura-gpu="65">Gabinete Mini-ITX Performance</option>
+                <option value="mid_tower_aquario" data-price="100" data-power="0" data-tamanho="Mid-Tower" data-estilo="Aquario" data-max-comprimento-gpu="400" data-max-altura-gpu="175" data-max-espessura-gpu="75" data-amazon-names="Mid-tower aquarium">Mid Tower Aquarium Case</option>
+                <option value="mid_tower_mesh" data-price="130" data-power="0" data-tamanho="Mid-Tower" data-estilo="Mesh" data-max-comprimento-gpu="360" data-max-altura-gpu="165" data-max-espessura-gpu="70" data-amazon-names="Mid-tower mesh">Mid Tower Mesh Case</option>
+                <option value="mini_tower_mesh" data-price="90" data-power="0" data-tamanho="Mini-Tower" data-estilo="Mesh" data-max-comprimento-gpu="300" data-max-altura-gpu="145" data-max-espessura-gpu="60" data-amazon-names="Mini tower">Mini Tower Mesh</option>
+                <option value="gabinete_slim" data-price="75" data-power="0" data-tamanho="Slim" data-estilo="Compacto" data-max-comprimento-gpu="250" data-max-altura-gpu="120" data-max-espessura-gpu="45">Slim Case</option>
+                <option value="full_tower_gamer" data-price="180" data-power="0" data-tamanho="Full-Tower" data-estilo="Mesh" data-max-comprimento-gpu="490" data-max-altura-gpu="195" data-max-espessura-gpu="95" data-amazon-names="Full tower">Full Tower Gaming Case</option>
+                <option value="aquario_xl_dual_chamber" data-price="210" data-power="0" data-tamanho="Mid/Full-Tower XL" data-estilo="Aquario" data-max-comprimento-gpu="460" data-max-altura-gpu="190" data-max-espessura-gpu="90">XL Aquarium Case (Dual Chamber)</option>
+                <option value="super_tower_entusiasta" data-price="300" data-power="0" data-tamanho="Super-Tower" data-estilo="Modular" data-max-comprimento-gpu="550" data-max-altura-gpu="210" data-max-espessura-gpu="110">Enthusiast Super Tower Case</option>
+                <option value="mini_itx_performance" data-price="160" data-power="0" data-tamanho="Mini-ITX" data-estilo="Sandwich" data-max-comprimento-gpu="335" data-max-altura-gpu="140" data-max-espessura-gpu="65">Mini-ITX Performance Case</option>
               </select>
             </div>
           </div>
@@ -291,9 +294,7 @@
           <div style="display:flex; gap:10px; margin-top:12px; align-items:center">
             <button id="check-btn" class="btn" title="Run compatibility and PSU check">Run Compatibility Check</button>
             <button id="clear-btn" class="btn secondary" title="Clear selections">Clear</button>
-            <div style="margin-left:auto" class="small">Headroom: 
-              <input id="headroom" type="number" value="30" min="15" max="50" style="width:70px; display:inline-block; padding:6px; border-radius:6px; background:transparent; border:1px solid rgba(255,255,255,0.04); color:inherit"> %
-            </div>
+            <div id="headroom" data-headroom-min="30" data-headroom-max="35" style="margin-left:auto" class="small">Headroom: automatic 30-35%</div>
           </div>
         </div>
 
@@ -304,8 +305,8 @@
             <canvas id="consumptionChart" height="160" aria-label="Power consumption chart"></canvas>
           </div>
           <div class="card">
-            <h3 style="color:var(--neon-a); margin:0 0 8px">FPS por jogo (1080p)</h3>
-            <canvas id="fpsChart" height="160" aria-label="Grafico de FPS estimado por jogo"></canvas>
+            <h3 style="color:var(--neon-a); margin:0 0 8px">FPS by game (1080p)</h3>
+            <canvas id="fpsChart" height="160" aria-label="Estimated FPS by game chart"></canvas>
           </div>
         </div>
       </section>
@@ -317,13 +318,13 @@
 
           <div class="stat" aria-live="polite">
             <small class="small">Compatibility</small>
-            <strong id="compatibility-msg">â€”</strong>
+            <strong id="compatibility-msg">&mdash;</strong>
             <div class="small" id="compat-details"></div>
           </div>
 
           <div class="stat">
             <small class="small">Recommended PSU</small>
-            <strong id="recommended-psu">â€”</strong>
+            <strong id="recommended-psu">&mdash;</strong>
             <div class="small" id="psu-reason"></div>
           </div>
 
@@ -334,14 +335,14 @@
           </div>
 
           <div class="stat" aria-live="polite">
-            <small class="small">GPU + Gabinete</small>
-            <strong id="gpu-case-msg">â€”</strong>
+            <small class="small">GPU + Case</small>
+            <strong id="gpu-case-msg">&mdash;</strong>
             <div class="small" id="gpu-case-details"></div>
           </div>
 
           <div class="stat">
-            <small class="small">FPS estimado no jogo selecionado</small>
-            <select id="game-select" class="summary-select" aria-label="Jogo para estimativa de FPS">
+            <small class="small">Estimated FPS in selected game</small>
+            <select id="game-select" class="summary-select" aria-label="Game for FPS estimate">
               <option value="valorant">VALORANT</option>
               <option value="gta_v">GTA V</option>
               <option value="cyberpunk">Cyberpunk 2077</option>
@@ -351,8 +352,8 @@
               <option value="overwatch_2">Overwatch 2</option>
               <option value="pubg">PUBG</option>
             </select>
-            <div class="small" id="fps-game-detail">Estimativa aproximada em 1080p</div>
-            <strong id="fps-est">â€”</strong>
+            <div class="small" id="fps-game-detail">Approximate estimate at 1080p</div>
+            <strong id="fps-est">&mdash;</strong>
           </div>
         </div>
       </aside>
@@ -361,7 +362,7 @@
 
   <script src="indexJAVASCRIPT.js"></script>
   <footer>
-    DreamPC BETA V-1.0 THE BEST PC SIMULATOR
+    mydreampc BETA V-1.0 THE BEST PC SIMULATOR
   </footer>
 </body>
 </html>

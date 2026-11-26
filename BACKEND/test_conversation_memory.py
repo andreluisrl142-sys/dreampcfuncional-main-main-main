@@ -96,6 +96,15 @@ class ConversationMemoryTests(unittest.TestCase):
         self.assertTrue(memory.clear("session-1"))
         self.assertIsNone(memory.get("session-1"))
 
+    def test_saves_last_technical_question_without_build(self):
+        memory = ConversationMemory()
+        state = memory.save_technical_context("session-1", "uma fonte de 600w aguenta a 4090?")
+        context = summarize_memory(state)
+
+        self.assertIn("Ultima duvida tecnica", context)
+        self.assertIn("600w", context)
+        self.assertNotIn("Total anterior", context)
+
 
 if __name__ == "__main__":
     unittest.main()

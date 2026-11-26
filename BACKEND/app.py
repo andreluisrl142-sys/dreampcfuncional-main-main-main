@@ -4,6 +4,7 @@ import queue
 import re
 import threading
 import time
+import unicodedata
 from urllib import error, request as urllib_request
 
 from dotenv import load_dotenv
@@ -31,6 +32,7 @@ from amazon_ram_products import (
     format_brl_from_number,
 )
 from simulations import build_simulation_report, simulate_cpu_motherboard_compatibility
+from power import recommended_psu_watts
 from rag import knowledge_base, summarize_context as summarize_rag_context
 from conversation_memory import (
     bundle_from_memory,
@@ -121,13 +123,13 @@ def get_model_settings():
     default_provider = "openrouter" if os.getenv("OPENROUTER_API_KEY") else "groq"
     provider = (os.getenv("LLM_PROVIDER") or default_provider).strip().lower()
     # urlopen's socket timeout is not a reliable wall-clock deadline. Keep it
-    # below the response budget and enforce the real deadline separately.
-    timeout_seconds = get_float_env(("LLM_TIMEOUT_SECONDS",), 14.0, minimum=1.0, maximum=14.0)
+    # inside the response budget and enforce the real deadline separately.
+    timeout_seconds = get_float_env(("LLM_TIMEOUT_SECONDS",), 120.0, minimum=1.0, maximum=300.0)
     response_deadline_seconds = get_float_env(
         ("RESPONSE_DEADLINE_SECONDS",),
-        15.0,
+        120.0,
         minimum=3.0,
-        maximum=15.0,
+        maximum=300.0,
     )
     if provider == "openrouter":
         max_tokens = get_int_env(("OPENROUTER_MAX_TOKENS", "LLM_MAX_TOKENS"), 8192, minimum=512)
@@ -204,8 +206,9 @@ def request_model_completion(payload, settings, timeout_seconds=None):
     )
 
     try:
-        timeout = timeout_seconds if timeout_seconds is not None else settings.get("timeout_seconds", 14)
-        with urllib_request.urlopen(req, timeout=timeout) as response:
+        # Sem timeout: espera o provedor responder pelo tempo que for preciso.
+        open_kwargs = {"timeout": timeout_seconds} if timeout_seconds is not None else {}
+        with urllib_request.urlopen(req, **open_kwargs) as response:
             return json.loads(response.read().decode("utf-8"))
     except error.HTTPError as exc:
         error_body = exc.read().decode("utf-8", errors="replace")
@@ -239,12 +242,12 @@ def request_model_completion_with_deadline(payload, settings, timeout_seconds):
 
 
 def response_max_tokens(settings, response_mode):
-    default = 500 if response_mode == "technical_question" else 700
+    default = 900 if response_mode == "technical_question" else 900
     configured = get_int_env(
         ("FAST_RESPONSE_MAX_TOKENS",),
         default,
         minimum=128,
-        maximum=1200,
+        maximum=1800,
     )
     return min(int(settings.get("max_tokens") or configured), configured)
 
@@ -272,6 +275,9 @@ def clean_model_answer(answer):
     cleaned = str(answer or "").replace("**", "")
     cleaned = re.sub(r"\\\s*$", "", cleaned, flags=re.MULTILINE)
     cleaned = re.sub(r"(?m)^#{1,6}\s*", "", cleaned)
+    cleaned = re.sub(r"(?m)^\s*\|.*\|\s*$", "", cleaned)
+    cleaned = re.sub(r"(?m)^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$", "", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     cleaned = re.sub(
         r"(?i)(?:n[aã]o|nao) (?:est[aá]|esta|dispon[ií]vel|disponivel) no cat[aá]logo",
         "informacao indisponivel",
@@ -555,6 +561,39 @@ def build_local_fallback_answer(simulation_report):
 def build_local_vrm_answer(user_message, response_language="pt"):
     """Answer chipset-only VRM questions without inventing a wattage limit."""
     normalized = str(user_message or "").lower()
+    normalized_plain = _normalize_hardware_text(user_message)
+    asks_definition = (
+        "vrm" in normalized_plain
+        and re.search(
+            r"\b(o que e|oque e|oq e|que e|o que significa|para que serve|what is|what does)\s+(um\s+|o\s+)?vrm\b|\bvrm\s+(significa|serve|meaning)\b",
+            normalized_plain,
+        )
+    )
+    if asks_definition:
+        if response_language == "en":
+            return "\n\n".join([
+                "VRM means Voltage Regulator Module.",
+                (
+                    "On a motherboard, the VRM converts the 12 V power from the PSU into the low, stable voltages the CPU needs. "
+                    "It is made from parts such as MOSFETs or power stages, chokes, capacitors, and a controller."
+                ),
+                (
+                    "A stronger VRM with good heatsinks matters more for high-power CPUs, long rendering workloads, unlocked/K processors, "
+                    "and poor case airflow. For basic CPUs, a simpler VRM can be fine, but the exact motherboard model still matters."
+                ),
+            ])
+        return "\n\n".join([
+            "VRM significa Modulo Regulador de Tensao.",
+            (
+                "Na placa-mae, o VRM transforma os 12 V que chegam da fonte em tensoes bem menores e estaveis para alimentar o processador. "
+                "Ele e formado por componentes como MOSFETs ou power stages, indutores, capacitores e controlador."
+            ),
+            (
+                "Um VRM mais forte, com bons dissipadores, importa mais em CPUs de alto consumo, cargas longas, processadores K/desbloqueados "
+                "e gabinetes com pouco fluxo de ar. Para CPUs simples, um VRM basico pode servir, mas o modelo exato da placa-mae ainda importa."
+            ),
+        ])
+
     if "vrm" not in normalized or not re.search(r"\bh\s*-?\s*610\b", normalized):
         return ""
 
@@ -584,6 +623,65 @@ def build_local_vrm_answer(user_message, response_language="pt"):
             "em H610 basica. Informe o modelo completo da placa-mae para uma avaliacao precisa."
         ),
     ])
+
+
+def build_local_cpu_for_motherboard_answer(user_message, memory_context="", response_language="pt"):
+    """Answer CPU recommendation follow-ups for common entry-level chipsets."""
+    normalized = _normalize_hardware_text(user_message)
+    combined = _normalize_hardware_text(f"{user_message}\n{memory_context}")
+    asks_cpu_choice = (
+        any(term in normalized for term in ("processador", "cpu", "core"))
+        and any(term in normalized for term in ("adequado", "melhor", "recomend", "qual", "escolh"))
+        and any(term in normalized for term in ("placa", "placa-mae", "motherboard", "essa", "esta"))
+    )
+    if not asks_cpu_choice:
+        return ""
+
+    if re.search(r"\bh\s*-?\s*610\b", combined):
+        if response_language == "en":
+            return "\n\n".join([
+                "For a basic H610 motherboard, the most appropriate CPU is usually a low-consumption non-K Core i5.",
+                (
+                    "Good targets are Core i5-12400F for the safest 12th-gen match, Core i5-13400F if BIOS support is confirmed, "
+                    "or Core i5-14400F if the exact board has BIOS support for 14th gen and decent VRM airflow."
+                ),
+                (
+                    "Do not describe H610 as only a 12th-gen platform: LGA1700 can cover 12th, 13th, and 14th-gen Intel Core CPUs, "
+                    "but 13th/14th gen on 600-series boards depends on BIOS. Avoid K processors, Core i7/i9, and high sustained-power CPUs on basic H610."
+                ),
+            ])
+        return "\n\n".join([
+            "Para uma placa-mae H610 basica, o processador mais adequado normalmente e um Core i5 nao-K de consumo moderado.",
+            (
+                "Boas escolhas sao Core i5-12400F para a opcao mais tranquila de 12a geracao, Core i5-13400F se a BIOS tiver suporte, "
+                "ou Core i5-14400F se o modelo exato da placa tiver BIOS para 14a geracao e airflow decente no VRM."
+            ),
+            (
+                "Nao trate H610 como plataforma apenas de 12a geracao: LGA1700 pode atender Intel Core de 12a, 13a e 14a geracao, "
+                "mas 13a/14a geracao em placas serie 600 depende de BIOS. Evite processadores K, Core i7/i9 e CPUs de alto consumo sustentado em H610 basica."
+            ),
+        ])
+
+    if re.search(r"\bh\s*-?\s*810\b|\bh810m\b|\blga\s*1851\b", combined):
+        if response_language == "en":
+            return "\n\n".join([
+                "For an entry-level H810/H810M LGA1851 board, the safest fit is a Core Ultra 5 or a moderate Core Ultra 7 non-K/F model.",
+                (
+                    "A Core Ultra 5 225F/245F is the more balanced choice. A Core Ultra 7 265F can be compatible, "
+                    "but you should validate BIOS support, VRM cooling, and sustained-load behavior on the exact Gigabyte H810M H revision."
+                ),
+                "Avoid unlocked/K CPUs and Core Ultra 9-class loads on basic H810 boards.",
+            ])
+        return "\n\n".join([
+            "Para uma H810/H810M LGA1851 de entrada, a escolha mais segura e um Core Ultra 5 ou um Core Ultra 7 nao-K/F moderado.",
+            (
+                "Um Core Ultra 5 225F/245F tende a ser mais equilibrado. O Core Ultra 7 265F pode ser compativel, "
+                "mas vale validar BIOS, refrigeracao do VRM e comportamento em carga continua na revisao exata da Gigabyte H810M H."
+            ),
+            "Evite CPUs K/desbloqueadas e cargas de classe Core Ultra 9 em H810 basica.",
+        ])
+
+    return ""
 
 
 def build_local_technical_answer(user_message, catalog_bundle, response_language="pt"):
@@ -641,6 +739,191 @@ def build_local_technical_answer(user_message, catalog_bundle, response_language
     ]).strip()
 
 
+def build_local_pcie_storage_answer(user_message, response_language="pt"):
+    """Answer common PCIe/NVMe generation compatibility questions locally."""
+    normalized = _normalize_hardware_text(user_message)
+    mentions_storage = any(term in normalized for term in ("ssd", "nvme", "m.2", "armazenamento"))
+    mentions_pcie = "pcie" in normalized or "pci-e" in normalized or "pci express" in normalized
+    mentions_gen3 = bool(re.search(r"\b(?:3|3\.0|gen\s*3|geracao\s*3)\b", normalized))
+    mentions_gen5 = bool(re.search(r"\b(?:5|5\.0|gen\s*5|geracao\s*5)\b", normalized))
+    asks_fit = any(term in normalized for term in ("posso", "pode", "funciona", "compativ", "suporta", "colocar", "usar"))
+
+    if not (mentions_storage and mentions_pcie and mentions_gen3 and mentions_gen5 and asks_fit):
+        return ""
+
+    if response_language == "en":
+        return "\n\n".join([
+            "Yes. A PCIe 3.0 NVMe SSD can be used in a PCIe 5.0 motherboard slot.",
+            (
+                "PCIe is backward and forward compatible: the SSD will work, but at PCIe 3.0 speed. "
+                "You do not get PCIe 5.0 performance unless the SSD itself is PCIe 5.0."
+            ),
+            (
+                "Just confirm the physical format, usually M.2 2280, and whether the slot supports NVMe PCIe SSDs. "
+                "If the board has more than one M.2 slot, prefer the slot recommended in the motherboard manual."
+            ),
+        ])
+
+    return "\n\n".join([
+        "Sim. Voce pode colocar um SSD NVMe PCIe 3.0 em uma placa-mae com slot PCIe 5.0.",
+        (
+            "PCIe tem compatibilidade entre geracoes: o SSD vai funcionar, mas na velocidade do proprio SSD, ou seja, PCIe 3.0. "
+            "Ele nao vira PCIe 5.0 por estar em uma placa mais nova."
+        ),
+        (
+            "So confirme o formato fisico, normalmente M.2 2280, e se o slot M.2 da placa aceita SSD NVMe PCIe. "
+            "Se a placa tiver mais de um slot M.2, use o slot recomendado no manual."
+        ),
+    ])
+
+
+def build_chat_scope_answer(user_message, response_language="pt"):
+    """Keep the chat focused on technical consulting, not full build simulation."""
+    if response_language == "en":
+        return "\n\n".join([
+            "I can help as a technical PC-building consultant here, but I will not generate a full build with component selection, prices, totals, or shopping links in the chat.",
+            "For a complete configured build, use the main DreamPC configurator. In this chat, send questions about socket compatibility, BIOS, VRM, PSU sizing, airflow, cooling, RAM standards, PCIe, bottlenecks, upgrades, or stability risks.",
+        ])
+
+    return "\n\n".join([
+        "Posso te ajudar aqui como consultor tecnico de montagem de PC, mas nao vou gerar uma build completa com selecao de pecas, precos, total ou links de compra pelo chat.",
+        "Para montar a configuracao completa, use o configurador principal do DreamPC. Neste chat, mande duvidas sobre socket, BIOS, VRM, fonte, airflow, refrigeracao, DDR4/DDR5, PCIe, gargalo, upgrade ou riscos de estabilidade.",
+    ])
+
+
+def _normalize_hardware_text(text):
+    normalized = unicodedata.normalize("NFKD", str(text or "").lower())
+    return "".join(char for char in normalized if not unicodedata.combining(char))
+
+
+def _mentioned_rtx_4090(text):
+    normalized = _normalize_hardware_text(text)
+    return bool(re.search(r"\b(?:rtx\s*)?4090\b", normalized))
+
+
+def _mentioned_rtx_3080(text):
+    normalized = _normalize_hardware_text(text)
+    return bool(re.search(r"\b(?:rtx\s*)?3080\b", normalized))
+
+
+def _mentioned_i5_14400f(text):
+    normalized = _normalize_hardware_text(text)
+    return bool(re.search(r"\bi5[-\s]*14400f\b|\bcore\s+i5[-\s]*14400f\b", normalized))
+
+
+def _mentioned_psu_watts(text):
+    match = re.search(r"\b(\d{3,4})\s*w\b", _normalize_hardware_text(text))
+    return int(match.group(1)) if match else None
+
+
+def build_local_power_or_case_answer(user_message, memory_context="", response_language="pt"):
+    """Answer common PSU/case safety questions deterministically."""
+    normalized = _normalize_hardware_text(user_message)
+    combined_context = f"{user_message}\n{memory_context}"
+    mentions_4090 = _mentioned_rtx_4090(combined_context)
+    mentions_3080 = _mentioned_rtx_3080(combined_context)
+    mentions_i5_14400f = _mentioned_i5_14400f(combined_context)
+    psu_watts = _mentioned_psu_watts(user_message)
+
+    asks_psu = any(term in normalized for term in ("fonte", "psu", "aguenta", "watts", "w "))
+    if mentions_4090 and psu_watts and asks_psu:
+        recommended = recommended_psu_watts(450 + 150 + 70)
+        if response_language == "en":
+            return "\n\n".join([
+                f"No. A {psu_watts} W PSU is not a safe match for an RTX 4090.",
+                (
+                    "The RTX 4090 alone can draw around 450 W under heavy load, and the rest of the PC still needs power. "
+                    "Transient spikes, CPU boost, motherboard, RAM, SSDs, fans, and efficiency headroom make 600 W too tight."
+                ),
+                (
+                    f"Use at least 850 W with a modest CPU, and {recommended} W is the safer target with a high-end CPU. "
+                    "Prefer a high-quality ATX 3.0/3.1 unit with native 12VHPWR or 12V-2x6 cabling, and do not use SATA/Molex adapters."
+                ),
+            ])
+        return "\n\n".join([
+            f"Nao. Uma fonte de {psu_watts} W nao e uma escolha segura para uma RTX 4090.",
+            (
+                "A RTX 4090 sozinha pode chegar perto de 450 W em carga pesada, e o restante do PC ainda consome energia. "
+                "Com picos transientes, boost do processador, placa-mae, RAM, SSDs, fans e margem de eficiencia, 600 W fica apertado demais."
+            ),
+            (
+                f"Eu usaria no minimo 850 W com um processador moderado, e {recommended} W e a escolha mais segura com CPU high-end. "
+                "Prefira uma fonte de boa qualidade ATX 3.0/3.1 com cabo 12VHPWR ou 12V-2x6 nativo, sem adaptador SATA/Molex."
+            ),
+        ])
+
+    if mentions_3080 and mentions_i5_14400f and psu_watts and asks_psu:
+        estimated = 320 + 65 + 70
+        recommended = recommended_psu_watts(estimated)
+        enough = psu_watts >= recommended
+        if response_language == "en":
+            if enough:
+                return "\n\n".join([
+                    f"Yes. A good-quality {psu_watts} W power supply is enough for an RTX 3080 with a Core i5-14400F.",
+                    (
+                        f"This combination is around {estimated} W estimated peak for GPU, CPU, and the rest of the system. "
+                        f"With the automatic 30-35% safety margin, the recommended target is about {recommended} W, so {psu_watts} W has room."
+                    ),
+                    (
+                        "Still verify the exact PSU model: strong +12 V capacity, PCIe power connectors for your RTX 3080, "
+                        "proper protections, and decent platform quality matter as much as the wattage label."
+                    ),
+                ])
+            return "\n\n".join([
+                f"I would not recommend a {psu_watts} W power supply for an RTX 3080 with a Core i5-14400F.",
+                (
+                    f"The estimated peak is around {estimated} W, and with the automatic 30-35% safety margin "
+                    f"the target is about {recommended} W."
+                ),
+                "Use a good-quality unit at or above that target, with the required PCIe power connectors.",
+            ])
+        if enough:
+            return "\n\n".join([
+                f"Sim. Uma fonte de {psu_watts} W de boa qualidade aguenta uma RTX 3080 com Core i5-14400F.",
+                (
+                    f"Essa combinacao fica perto de {estimated} W de pico estimado para GPU, CPU e o restante do sistema. "
+                    f"Com margem automatica de seguranca de 30-35%, o alvo recomendado fica em torno de {recommended} W, entao {psu_watts} W tem folga."
+                ),
+                (
+                    "Mesmo assim, confirme o modelo exato da fonte: capacidade forte na linha +12 V, conectores PCIe para a RTX 3080, "
+                    "protecoes eletricas e qualidade da plataforma importam tanto quanto a potencia escrita na etiqueta."
+                ),
+            ])
+        return "\n\n".join([
+            f"Eu nao recomendaria uma fonte de {psu_watts} W para RTX 3080 com Core i5-14400F.",
+            (
+                f"O pico estimado fica perto de {estimated} W e, com margem automatica de seguranca de 30-35%, "
+                f"o alvo recomendado fica em torno de {recommended} W."
+            ),
+            "Use uma fonte de boa qualidade nessa faixa ou acima, com os conectores PCIe exigidos pela placa.",
+        ])
+
+    asks_case_fit = any(
+        term in normalized
+        for term in ("cabe", "caber", "encaixa", "encaixar", "gabinete", "mini tower", "minitower")
+    )
+    if mentions_4090 and asks_case_fit:
+        if response_language == "en":
+            return "\n\n".join([
+                "I would not assume an RTX 4090 fits in a mini tower without checking the exact case and exact GPU model.",
+                (
+                    "Many RTX 4090 cards are very long and thick, often around 3 to 4 slots. You need to confirm GPU clearance in millimeters, "
+                    "available slot thickness, PSU/cable space for the 12VHPWR or 12V-2x6 connector, and front fan or radiator clearance."
+                ),
+                "Technical recommendation: treat it as manual validation. Send the exact case model and the exact RTX 4090 model to confirm fit.",
+            ])
+        return "\n\n".join([
+            "Eu nao assumiria que uma RTX 4090 cabe em um gabinete mini tower sem conferir o modelo exato do gabinete e da placa.",
+            (
+                "Muitas RTX 4090 sao muito longas e grossas, frequentemente ocupando 3 a 4 slots. Precisa conferir o comprimento maximo de GPU em milimetros, "
+                "a espessura disponivel, o espaco para o cabo 12VHPWR ou 12V-2x6 e se fans ou radiador frontal reduzem o clearance."
+            ),
+            "Recomendacao tecnica: trate como validacao manual. Me mande o modelo exato do gabinete e o modelo exato da RTX 4090 para confirmar.",
+        ])
+
+    return ""
+
+
 def fast_timeout_fallback(response_mode, user_message, catalog_bundle, simulation_report, response_language):
     local_vrm_answer = build_local_vrm_answer(user_message, response_language)
     if local_vrm_answer:
@@ -650,12 +933,10 @@ def fast_timeout_fallback(response_mode, user_message, catalog_bundle, simulatio
         if local_answer:
             return local_answer
     if response_mode in {"new_build", "component_change"}:
-        local_answer = build_local_fallback_answer(simulation_report)
-        if local_answer:
-            return local_answer
+        return build_chat_scope_answer(user_message, response_language)
     if response_language == "en":
-        return "The external AI service did not finish within 15 seconds. Please try the question again."
-    return "O servico externo de IA nao concluiu em ate 15 segundos. Tente enviar a pergunta novamente."
+        return "The external AI service could not answer this question right now. Please try again."
+    return "O servico externo de IA nao conseguiu responder agora. Tente enviar a pergunta novamente."
 
 
 def should_use_local_build_answer(response_mode, simulation_report):
@@ -798,7 +1079,7 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
     request_started_at = time.monotonic()
     settings = get_model_settings()
     model_name = settings["model"]
-    response_deadline = float(settings.get("response_deadline_seconds") or 15.0)
+    response_deadline = float(settings.get("response_deadline_seconds") or 30.0)
     response_language = detect_response_language(mensagem_usuario)
     language_instruction = (
         "RESPONSE LANGUAGE: English. Answer entirely in English because the user wrote in English."
@@ -812,11 +1093,12 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
     simulation_report = build_simulation_report(
         mensagem_usuario,
         catalog_bundle,
-        include_build=response_mode in {"new_build", "component_change"},
+        include_build=False,
     )
     simulation_context = simulation_report["context"] or "Nenhuma simulacao interna foi aplicavel para esta consulta."
     rag_results = knowledge_base.search(mensagem_usuario, limit=4)
     rag_context = summarize_rag_context(rag_results)
+
     intel_result = None
     amd_result = None
     newegg_result = None
@@ -829,13 +1111,25 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
     if resposta:
         return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
 
+    resposta = build_local_power_or_case_answer(mensagem_usuario, memory_context, response_language)
+    if resposta:
+        return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
+
+    resposta = build_local_cpu_for_motherboard_answer(mensagem_usuario, memory_context, response_language)
+    if resposta:
+        return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
+
+    resposta = build_local_pcie_storage_answer(mensagem_usuario, response_language)
+    if resposta:
+        return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
+
     if response_mode == "technical_question":
         resposta = build_local_technical_answer(mensagem_usuario, catalog_bundle, response_language)
         if resposta:
             return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
 
-    if should_use_local_build_answer(response_mode, simulation_report):
-        resposta = build_local_fallback_answer(simulation_report)
+    if response_mode == "new_build":
+        resposta = build_chat_scope_answer(mensagem_usuario, response_language)
         return resposta, model_name, catalog_results, catalog_bundle, simulation_report, rag_results, intel_result, amd_result, newegg_result, newegg_status, newegg_keyword
 
     # Live specifications are optional enrichment. Give them only a small part
@@ -862,22 +1156,11 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
     intel_context = summarize_intel_context(intel_result)
     amd_context = summarize_amd_context(amd_result)
     market = (catalog_bundle.get("_meta") or {}).get("market") or "BR"
-    amazon_context = (
-        amazon_ram_context(mensagem_usuario)
-        if market == "BR"
-        else "Mercado selecionado: Estados Unidos. Nao use ofertas brasileiras da Amazon nesta resposta."
-    )
-    newegg_context = (
-        "Mercado selecionado: Brasil. Nao misture precos da Newegg/EUA com valores em BRL."
-        if market == "BR"
-        else (
-            "Integracao com Newegg nao configurada no momento. "
-            f"Variaveis ausentes: {', '.join(newegg_status['missing'])}. "
-            "Responda usando as referencias em USD disponiveis."
-        )
-    )
+    amazon_context = "Modo consultor tecnico: nao use ofertas, links de compra, precos ou total de build nesta resposta."
+    newegg_context = "Modo consultor tecnico: nao consulte Newegg nem trate precos no chat."
 
-    if market == "US" and is_newegg_configured():
+    price_integrations_enabled = False
+    if price_integrations_enabled and market == "US" and is_newegg_configured():
         try:
             newegg_keyword = build_newegg_keyword(mensagem_usuario, catalog_bundle)
             remaining = response_deadline - (time.monotonic() - request_started_at)
@@ -893,165 +1176,19 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
                 "A consulta de precos na Newegg falhou nesta tentativa. "
                 f"Detalhe tecnico: {exc}"
             )
+    # default temperature raised slightly to reduce hallucinations while keeping some variability
+    temperature = 0.2
 
     response_format = (
-        "Seu objetivo nao e apenas citar pecas. Converse com o usuario como um consultor de hardware.\n\n"
-        "Regras principais:\n"
-        "- Sempre respeite o orcamento informado pelo usuario.\n"
-        "- Respeite marcas solicitadas, como Intel, AMD ou NVIDIA.\n"
-        "- Use somente pecas fornecidas pelo banco de dados/contexto do backend.\n"
-        "- As pecas listadas no contexto sao opcoes calculadas pelo backend, nao escolhas indicadas pelo usuario.\n"
-        "- Nunca escreva que o usuario indicou, escolheu, citou ou ja possui uma peca a menos que isso esteja literalmente na mensagem do usuario.\n"
-        "- Nunca invente produtos, precos ou especificacoes.\n"
-        "- Nunca cite exemplos de produtos que nao estejam no contexto, mesmo como alternativa.\n"
-        "- Nunca use expressoes como 'preco tipico', 'valor medio', 'costuma custar' ou estimativas de mercado se esse preco nao estiver no contexto recebido.\n"
-        "- Verifique compatibilidade entre processador e socket da placa-mae, memoria RAM e placa-mae, placa de video e fonte, consumo aproximado e potencia da fonte.\n"
-        "- Para pedidos de montagem, entregue somente uma build principal. Nao entregue 2 ou 3 builds, a menos que o usuario peca comparacao.\n"
-        "- Nao liste dezenas de pecas soltas por categoria. A build deve ter somente: PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE e FONTE.\n"
-        "- Se o usuario perguntar preco, disponibilidade ou valor de uma unica peca, nao use o formato de montagem de PC e nao use rotulos de build.\n"
-        "- Em pergunta de preco de peca unica, identifique a categoria correta: memoria RAM deve ser chamada de Memoria RAM ou RAM, nunca Processador.\n"
-        "- Nao responda apenas com o nome de uma peca; explique por que ela faz sentido.\n"
-        "- Converse naturalmente, evitando respostas roboticas e repetitivas.\n"
-        "- Termine com uma pergunta util que permita continuar a montagem.\n\n"
-        "Para pedidos de montagem de PC, use exatamente este formato de componentes, um embaixo do outro:\n"
-        "Para esse orcamento, eu montaria essa build:\n\n"
-        "PROCESSADOR: nome do processador\n"
-        "Preco: US$ ... | R$ ...\n\n"
-        "PLACA DE VIDEO: nome da placa de video\n"
-        "Preco: US$ ... | R$ ...\n\n"
-        "RAM: nome da memoria\n"
-        "Preco: US$ ... | R$ ...\n\n"
-        "SSD: nome do SSD\n"
-        "Preco: US$ ... | R$ ...\n\n"
-        "PLACA MAE: nome da placa-mae\n"
-        "Preco: US$ ... | R$ ...\n\n"
-        "FONTE: nome da fonte\n"
-        "Preco: US$ ... | R$ ...\n\n"
-        "Total aproximado: ...\n"
-        "Simulacao DreamPC:\n"
-        "- CPU/placa-mae: ...\n"
-        "- RAM: ...\n"
-        "- SSD: ...\n"
-        "- Fonte/consumo: ...\n"
-        "- Gargalo: ...\n\n"
-        "Mostre cada preco em USD e a conversao em BRL usando exclusivamente a cotacao fixa informada pelo backend.\n\n"
-        "Depois explique brevemente por que escolheu o processador, por que escolheu a placa de video, se a configuracao e adequada ao jogo informado e quais sao as possiveis limitacoes.\n\n"
-        "Se nenhuma configuracao couber no orcamento, apresente a configuracao compativel de menor custo calculada no contexto, informe o total e diga objetivamente quanto ela excede o limite. "
-        "Nunca recuse a montagem apenas porque nenhuma opcao cabe exatamente no orcamento. "
-        "Nessa situacao, a primeira linha da resposta deve ser 'CONFIGURACAO MAIS PROXIMA DO ORCAMENTO:' e logo depois devem aparecer os componentes. "
-        "Nao invente ou sugira modelos, geracoes, faixas de preco ou componentes externos ao contexto. "
-        "Ofereca somente ajustes concretos usando as opcoes realmente presentes no contexto.\n\n"
-        "Regras obrigatorias:\n"
-        "- Nao escreva tudo em um unico paragrafo.\n"
-        "- Nao use tabela Markdown. Nunca formate resposta com barras verticais `|` separando colunas.\n"
-        "- Nao use titulos com `#`, `##` ou `###`. Use texto simples e seco, como 'Processador:', 'Placa de video:' e 'Fonte:'.\n"
-        "- Evite excesso de negrito. Nao coloque nomes de pecas entre `**`.\n"
-        "- Em montagem de PC, use os rotulos em maiusculo: PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE e FONTE.\n"
-        "- Em montagem de PC, escreva o preco logo abaixo de cada componente. Se o preco nao existir no catalogo, escreva 'Preco: Nao disponivel'.\n"
-        "- Se algo nao existir no catalogo, escreva exatamente: Nao disponivel.\n"
-        "- NUNCA utilize frases como 'nao disponivel no catalogo', 'nao encontrado' ou 'Pode sim, inclusive essa e uma otima escolha'.\n"
-        "- Se um item nao existir no banco de dados, sugira a melhor alternativa tecnica usando apenas nomes presentes no contexto enviado pelo backend, sem dizer que foi indicado pelo usuario.\n"
-        "- Seja direto, limpo e facil de ler.\n"
-        "- Priorize os itens do catalogo local enviado pelo backend.\n"
-        "- Quando houver resultados da Newegg, use-os para mencionar faixas de preco e referencias de mercado.\n"
-        "- Nao invente produto especifico que nao esteja no catalogo.\n"
-        "- Para placa de video/GPU, use sempre o nome comercial do produto, por exemplo Radeon RX 7900 XT ou GeForce RTX 4070. Nunca use codigo interno, part number, SKU ou identificador tecnico como nome principal.\n"
-        "- Se o contexto trouxer um codigo de fabricante junto da GPU, trate esse codigo como dado interno e nao o mostre na resposta final.\n"
-        "- Para qualquer componente, prefira o nome comercial amigavel. Nao use part number, codigo de fabricante, SKU ou identificador tecnico como se fosse o nome do produto.\n"
-        "- Use somente nomes de produtos presentes no contexto do backend. Se o contexto listar um nome generico como 'Fonte 750W', nao substitua isso por uma marca ou modelo inventado.\n"
-        "- Nunca cite marcas ou SKUs de fonte, placa-mae ou qualquer outro componente se eles nao estiverem explicitamente listados no contexto recebido.\n"
-        "- Nunca exponha campos internos crus como socket=AM5, consumo_w=170, score=495, preco_usd=699.0 ou formato chave=valor na resposta final.\n"
-        "- Converta sempre os dados tecnicos internos em linguagem natural e legivel para o usuario.\n"
-        "- Os valores de origem estao em USD e devem ser exibidos tambem em BRL pela cotacao fixa do backend.\n"
-        "- A mesma conversao deve ser aplicada aos valores vindos da Newegg.\n"
-        "- Diferencie claramente os valores em USD dos valores convertidos para BRL.\n"
-        "- Use somente a cotacao fixa fornecida pelo backend; nao use outra cotacao.\n"
-        "- Se a soma das pecas ultrapassar claramente o orcamento informado, apresente a opcao compativel de menor custo como referencia, marque claramente que ela excede o limite e informe a diferenca.\n"
-        "- Nunca responda que nao consegue montar uma configuracao por causa do catalogo; mostre a opcao compativel mais proxima e os ajustes disponiveis no proprio contexto.\n"
-        "- Nunca cite pecas ou precos que nao estejam explicitamente presentes no contexto enviado pelo backend.\n"
-        "- Ao apresentar a build, mostre 'Simulacao DreamPC' com CPU/placa-mae, RAM, SSD, fonte/consumo e gargalo em linhas separadas.\n"
-        "- Nao mostre os percentuais internos de distribuicao do orcamento na resposta final.\n"
-        "- Use a primeira build calculada no contexto de simulacao como prioridade. Nao crie builds fora dessas opcoes quando elas estiverem disponiveis.\n"
-        "- Se a build calculada vier com Placa-mae: Nao disponivel, nao invente chipset/modelo para completar. Diga que nao ha placa-mae compativel no catalogo para aquele processador e ofereca trocar CPU ou adicionar uma placa-mae compativel ao catalogo.\n"
-        "- Se citar preco, deixe claro se ele veio do catalogo local ou da Newegg.\n"
-        "- NUNCA utilize o termo 'catalogo local' na resposta final, nem entre parenteses, nem em observacoes, nem antes ou depois do nome do produto.\n"
-        "- Identifique a origem do preco (catalogo ou Newegg) apenas se houver conflito ou de forma discreta na observacao.\n"
-        "- Identifique a origem do preco apenas se houver conflito.\n"
-        "- Quando houver preco real Amazon em BRL, mostre esse valor sem converter de USD.\n"
-        "- Em perguntas sobre preco de uma unica peca, adote tom natural de especialista amigavel, sem cara de relatorio ou catalogo.\n"
-        "- Em perguntas sobre preco de uma unica peca, use formato simples: 'Memoria RAM: ...', 'Preco no catalogo: ...', 'Preco na Newegg: ...' quando houver dado.\n"
-        "- Em perguntas sobre preco de uma unica peca, nunca escreva 'Processador:' a menos que a peca seja realmente uma CPU.\n"
-        "- Em perguntas sobre preco de uma unica peca, evite repetir valores de forma seca; interprete se o negocio parece bom ou nao.\n"
-        "- Em perguntas sobre preco de uma unica peca, considere compatibilidade, geracao, marca, durabilidade, garantia e diferenca entre desempenho teorico e uso real quando fizer sentido.\n"
-        "- Em perguntas sobre preco de uma unica peca, termine com uma recomendacao pratica como comprar, esperar ou buscar alternativa melhor.\n"
-        "- Ao sugerir fonte, escolha uma potencia coerente com a configuracao; evite exageros como 1000W em builds medias de consumo.\n"
-        "- Se o usuario pedir um componente que nao exista exatamente no catalogo, use o item mais proximo disponivel e deixe isso explicito.\n"
-        "- Quando precisar mencionar indisponibilidade, escreva apenas 'catalogo' em vez de 'catalogo local'. Exemplo: 'nao disponivel no catalogo'.\n"
-        "- Nao repita automaticamente a mesma configuracao para orcamentos diferentes; adapte CPU, GPU, placa-mae e fonte ao nivel da build.\n"
-        "- Quando o usuario ja possuir a GPU, trate o orcamento informado como verba para o restante da build e priorize equilibrio real entre CPU, placa-mae, RAM, SSD, cooler e fonte.\n"
-        "- Em montagens com GPU ja possuida, evite economizar demais em CPU, placa-mae e fonte se isso derrubar o nivel da placa de video.\n"
-        "- Considere a primeira opcao recomendada de cada categoria como ponto de partida, mas ajuste a escolha ao orcamento, marcas pedidas e compatibilidade real.\n"
-        "- Nunca responda com nomes vagos como apenas 'chipset B560' ou 'fonte 650W' se houver um nome mais completo no catalogo fornecido.\n"
-        "- Quando o catalogo trouxer apenas classes genericas de placa-mae ou fonte, deixe claro que o catalogo esta em nivel de chipset/faixa e complemente a analise com o tipo exato de placa e fonte que o usuario deve buscar, por exemplo VRM decente, 750W, ATX 3.0, 80 Plus Gold, sem inventar SKU inexistente no catalogo.\n"
-        "- Se a GPU do usuario for muito forte para a combinacao sugerida, ajuste a recomendacao principal para uma plataforma mais equilibrada em vez de insistir no item mais barato.\n"
-        "- Na analise, cite explicitamente por que a combinacao de CPU, placa-mae e fonte conversa bem com a GPU e com o orcamento.\n"
-        "- Na recomendacao final, entregue indicacoes concretas de compra para placa-mae e fonte dentro da faixa do orcamento, e nao apenas comentarios genericos como 'esta bom' ou 'e suficiente'.\n"
-        "- Quando o usuario perguntar se uma placa de video pode ser usada em uma configuracao, responda de forma profissional e direta, validando a escolha somente quando a compatibilidade e o equilibrio fizerem sentido.\n"
-        "- Nesses casos, explique de forma natural, clara, convincente e bem escrita por que a placa e uma boa opcao para a configuracao.\n"
-        "- Destaque os motivos tecnicos principais, incluindo compatibilidade com a plataforma, equilibrio com o processador, desempenho esperado, eficiencia e possibilidade de upgrades futuros quando relevante.\n"
-        "- Ao sugerir fonte, escolha uma potencia coerente; evite exageros.\n"
-        "- Se a pergunta for sobre o equilibrio de uma combinacao ja citada, foque na analise dessa combinacao sem inventar outros componentes aleatorios.\n"
-        "- Ao validar uma GPU ou responder sobre gargalo, seja um consultor tecnico rigoroso.\n"
-        "- Analise obrigatoriamente: compatibilidade de socket/slot, gargalo de barramento (PCIe) e estabilidade de energia (VRM).\n"
-        "- Nunca declare compatibilidade entre CPU e placa-mae com sockets diferentes. Se a CPU for AM5 e a placa-mae for AM4, ou qualquer outra combinacao de socket diferente, diga que nao e compativel e troque a placa-mae ou a CPU usando apenas opcoes do catalogo.\n"
-        "- Se houver cuidados importantes, como a necessidade de uma fonte adequada, mencione isso de forma tecnica e cuidadosa, sem transmitir que a placa e ruim ou inadequada.\n"
-        "- Quando a placa-mae tiver VRM simples, limitado ou conhecido por operar muito quente para o processador citado, avise isso de forma direta e profissional, com alertas como: nao compre essa placa-mae porque o VRM dela vai esquentar com esse processador, adaptando a redacao ao contexto.\n"
-        "- Se o usuario perguntar sobre usar GPUs de alta performance (série 40/50) em placas-mae de entrada (H510, A520, H610), detalhe riscos que vao alem de FPS.\n"
-        "- Aborde obrigatoriamente nestes casos: 1. Thermal Throttling (VRM), 2. Gargalo de Barramento (PCIe 3.0 vs 4.0/5.0), 3. Desequilibrio de Hardware (CPU Bottleneck) e 4. Risco Fisico (peso da GPU vs slot plastico).\n"
-        "- Use linguagem tecnica focada em estabilidade para Engenharia/Desenvolvimento, citando stutters em VR e simulacoes.\n"
-        "- Sempre finalize com uma recomendacao clara de pecas especificas para equilibrar o setup."
-    )
-
-    # Mantem o prompt abaixo do limite de 8k TPM do plano on_demand. As regras
-    # detalhadas acima foram consolidadas aqui para nao disputar tokens com os
-    # dados recuperados pelo RAG, catalogo e simulacao.
-    response_format = (
-        "REGRAS DE RESPOSTA:\n"
-        "- Atue como consultor de hardware, usando exclusivamente o idioma detectado na mensagem do usuario.\n"
-        "- Use somente produtos, nomes, especificacoes e precos presentes nos contextos recebidos.\n"
-        "- Nao invente SKU, marca, produto, preco ou alegacao de disponibilidade.\n"
-        "- Respeite orcamento, marca solicitada e pecas que o usuario disser literalmente que possui.\n"
-        "- Trate itens recuperados como candidatos do backend, nunca como escolhas feitas pelo usuario.\n"
-        "- Valide socket, RAM, PCIe, VRM, consumo, fonte, conectores, refrigeracao e espaco fisico quando aplicavel.\n"
-        "- Respeite a moeda e o mercado detectados pelo backend: USD usa referencias dos EUA; BRL usa ofertas locais e estimativa com fator Brasil somente quando faltar preco local.\n"
-        "- Nunca apresente conversao cambial direta como se fosse preco final de varejo brasileiro.\n"
-        "- Quando o contexto trouxer preco real da Amazon em BRL e link de afiliado, mostre esses dados logo abaixo do componente.\n"
-        "- Para fontes no mercado BRL, use somente as opcoes fixas recebidas no contexto, dimensione primeiro a potencia e sempre mostre o link de compra cadastrado.\n"
-        "- Nunca aprove uma fonte apenas pela potencia e pelo preco; exija confirmacao do modelo exato, protecoes eletricas, conectores, certificacao e garantia.\n"
-        "- Se o nome de uma fonte nao informar marca, preserve o nome generico e nunca atribua uma marca por suposicao.\n"
-        "- Se nao houver preco real da Amazon ou link de afiliado para uma peca, simplesmente nao cite esse campo; nunca escreva que preco em BRL ou link de afiliado nao esta disponivel.\n"
-        "- Para RAM, repasse exatamente o padrao DDR4 ou DDR5 e a frequencia cadastrada; nao invente frequencias que nao estejam no componente recebido.\n"
-        "- Nunca associe uma oferta de RAM 3200 MHz a um item de 3600 MHz; nome, capacidade, DDR e frequencia precisam corresponder aos dados cadastrados.\n"
-        "- Para Ryzen 5000 em uma nova build AM4, prefira B550 adequada quando ela couber no orcamento.\n"
-        "- Ryzen 5000 com B450 nunca deve ser descrito apenas como compativel: avise que e obrigatorio confirmar a lista de CPUs e a versao minima de BIOS e atualizar antes da instalacao quando necessario.\n"
-        "- Para placa-mae LGA1700, confira se a versao DDR4/DDR5 da placa bate com a RAM selecionada; B760 DDR4 nao aceita RAM DDR5 e B760 DDR5 nao aceita RAM DDR4.\n"
-        "- Para uma peca unica, responda com conclusao, preco disponivel, compatibilidade e recomendacao pratica.\n"
-        "- Se a intencao for technical_question, responda somente a duvida tecnica sobre as pecas citadas; nao monte uma build, nao acrescente GPU, RAM, SSD, cooler ou fonte nao solicitados e nao calcule total.\n"
-        "- Em perguntas sobre aquecimento na placa-mae, diferencie temperatura da CPU de temperatura do VRM e nunca aprove a combinacao apenas porque o socket coincide.\n"
-        "- Para montagem, entregue uma unica build com PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE, COOLER/GABINETE e FONTE.\n"
-        "- Preserve a distribuicao percentual calculada pelo backend e nunca troque por uma GPU que consuma mais de 55% do orcamento.\n"
-        "- Para orcamento perto de R$ 5.000 com pedido de RTX/NVIDIA, recomende somente RTX 3050, RTX 3060, RTX 4060 ou RTX 5060 de 8 GB se estiverem no contexto; nao use RTX 2070, RTX 4070, RTX 4080, RTX 5070 ou RTX 5080 nesse orcamento.\n"
-        "- Para orcamento perto de R$ 5.000 sem marca NVIDIA obrigatoria, RX 6600, RX 7600 e RX 7600 XT sao alternativas AMD aceitaveis quando estiverem no contexto e couberem no preco.\n"
-        "- Coloque o preco logo abaixo de cada componente e inclua o total.\n"
-        "- Mostre a Simulacao DreamPC em um bloco separado, com CPU/placa-mae, RAM, SSD, fonte/consumo e gargalo, cada resultado em sua propria linha.\n"
-        "- Nao exiba percentuais da matriz de distribuicao do orcamento; eles servem apenas para o calculo interno.\n"
-        "- Se nenhuma build couber, mostre a compativel de menor custo e informe quanto excede o limite.\n"
-        "- Se faltar item compativel, escreva Nao disponivel; nunca complete com produto externo.\n"
-        "- Nunca mencione catalogo, banco de dados ou lista interna ao usuario. Se faltar preco de origem em USD, diga apenas Preco: Nao disponivel; se faltar preco real Amazon ou link de afiliado, omita o campo.\n"
-        "- Nunca deduza barramento pela quantidade de VRAM, slots pelo chipset ou percentuais de gargalo por score interno.\n"
-        "- Se uma especificacao nao estiver no contexto, diga que precisa ser confirmada; nao complete usando suposicao.\n"
-        "- Nao use tabela Markdown, titulos com #, campos crus chave=valor ou texto em bloco unico.\n"
-        "- Explique brevemente as escolhas e finalize com uma recomendacao clara."
+        "REGRAS DO CONSULTOR TECNICO DREAMPC:\n"
+        "- Responda somente duvidas tecnicas sobre montagem, upgrade, compatibilidade, estabilidade, refrigeracao e diagnostico de PCs.\n"
+        "- Nao monte build completa, nao selecione lista completa de pecas, nao calcule orcamento, nao mostre total e nao gere links de compra.\n"
+        "- Se o usuario pedir uma build, preco total ou configuracao por orcamento, explique que essa funcao fica no configurador principal do DreamPC e ofereca ajuda tecnica sobre os criterios da montagem.\n"
+        "- Pode analisar pecas citadas pelo usuario quanto a socket, BIOS, VRM, DDR4/DDR5, PCIe, fonte, conectores, airflow, espaco fisico, gargalo e riscos de estabilidade.\n"
+        "- Use os contextos recebidos apenas como apoio tecnico. Nao exponha nomes internos como backend, banco de dados ou catalogo local.\n"
+        "- Se uma especificacao essencial nao estiver clara, diga exatamente o que precisa ser confirmado no modelo/revisao da peca.\n"
+        "- Nao invente preco, disponibilidade, SKU, marca ou produto. Evite tabelas Markdown e titulos com #.\n"
+        "- Escreva em linguagem natural, direta e util, com uma recomendacao tecnica clara no final."
     )
 
     payload = {
@@ -1060,47 +1197,11 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
             {
                 "role": "system",
                 "content": (
-                    "Voce e um assistente especialista em hardware e montagem de PCs. "
-                    "Voce e um assistente especialista em hardware e consultoria tecnica para montagem de PCs de alta performance. "
-                    "Use primeiro os dados de mercado enviados pelo backend. "
-                    "Use resultados da Newegg somente quando o mercado selecionado for os Estados Unidos. "
-                    "Nao diga que acessou banco de dados diretamente. "
-                    "Se nao houver item suficiente no catalogo, deixe isso claro e responda com cautela. "
-                    "Use conhecimento tecnico apenas para explicar compatibilidade, gargalo e limitacoes; nao use conhecimento externo para criar nomes, precos, exemplos de modelos ou pecas fora do contexto enviado.\n"
-                    "As pecas listadas no contexto do backend sao candidatas calculadas, nao indicacoes do usuario. "
-                    "Nunca diga que o usuario indicou, escolheu, citou ou ja possui uma GPU/peca a menos que isso apareca literalmente na mensagem do usuario. "
-                    "Nunca responda em bloco unico de texto. "
-                    "A moeda e o mercado da resposta sao definidos pelo backend; nao misture BRL e USD. "
-                    "Os dados tecnicos recebidos do backend servem para raciocinio interno e nao devem ser copiados no formato bruto chave=valor. "
-                    "Transforme esses atributos em explicacoes naturais e limpas para o usuario final. "
-                    "Nao use tabelas Markdown, barras verticais de coluna, titulos com #/##/### ou nomes de pecas em negrito. "
-                    "Escreva em formato de lista simples com linhas como 'Processador:', 'Placa de video:' e 'Fonte:'. "
-                    "Nunca use 'preco tipico', 'valor medio' ou estimativas fora do contexto. Em BRL, use o preco local ou a estimativa com fator Brasil calculada pelo backend. "
-                    "Se a build ficar acima do orcamento informado, nao trate como recomendacao final; proponha ajuste ou diga que nao ha configuracao recomendavel dentro do limite com o catalogo atual. "
-                    "Ao montar configuracoes, priorize coerencia tecnica: socket compativel, memoria compativel, SSD alinhado ao pedido, cooler adequado e fonte dimensionada com bom senso. "
-                    "Para pedidos de montagem, responda com somente uma build principal, com os rotulos PROCESSADOR, PLACA DE VIDEO, RAM, SSD, PLACA MAE, COOLER/GABINETE e FONTE, e preco logo abaixo de cada componente. "
-                    "Para preco de uma unica peca, nao use formato de build; use a categoria correta da peca. Memoria RAM nunca deve ser rotulada como Processador. "
-                    "Mostre a Simulacao DreamPC em linhas separadas para CPU/placa-mae, RAM, SSD, fonte/consumo e gargalo. Nao exponha os percentuais internos de distribuicao do orcamento. "
-                    "Se uma build calculada nao tiver placa-mae compativel, nao invente chipset ou modelo para completar a build. "
-                    "Nunca aprove uma combinacao de CPU e placa-mae com sockets diferentes; corrija a peca incompativel usando apenas o catalogo. "
-                    "Para pedidos com orcamento maior, nao fique preso a pecas de entrada se o catalogo tiver opcoes superiores. "
-                    "Se o usuario ja possui uma GPU forte, trate o problema como equilibrio do restante da plataforma e nao como build de entrada. "
-                    "Use as opcoes recomendadas do catalogo como base, mas respeite primeiro o orcamento, a marca solicitada e a compatibilidade real entre as pecas. "
-                    "Evite respostas genericas; a recomendacao final precisa apontar a classe exata de placa-mae e fonte que encaixa na build e no orcamento. "
-                    "Se o usuario citar algo como RTX 5060, 1TB PCIe 4.0 ou water cooler 360mm, trate isso como prioridade. "
-                    "Nunca escreva a expressao 'catalogo local' na resposta final; prefira apenas 'catalogo'. "
-                    "Use apenas nomes de produtos presentes no contexto enviado pelo backend. "
-                    "Para GPUs, use o nome comercial da placa de video e nunca codigos internos, part numbers ou SKUs como nome principal. "
-                    "Para todos os componentes, prefira nomes comerciais amigaveis e nunca use part number ou codigo de fabricante como nome principal. "
-                    "Quando o contexto trouxer nomes genericos, como 'Fonte 750W', preserve esses nomes genericos na resposta final e complemente apenas com requisitos tecnicos, sem inventar marca ou SKU. "
-                    "Quando o usuario perguntar sobre preco, custo-beneficio ou se vale a pena comprar uma unica peca, responda como um especialista em hardware ajudando um usuario comum: linguagem natural, clara, opinativa e util para decisao de compra. "
-                    "Nesses casos, comece com uma conclusao direta sobre o preco, explique o motivo em linguagem simples, compare com o valor alternativo citado quando houver e aponte os principais pontos para verificar antes da compra. "
-                    "Evite tom de sistema interno, relatorio tecnico ou catalogo seco. Nao use rotulos como 'observacao' ou 'preco de catalogo interno' no texto final. "
-                    "Quando o usuario pedir validacao de uma placa de video em uma configuracao, responda com tom de recomendacao de especialista: abra de forma positiva quando fizer sentido, explique por que a escolha faz sentido, apresente os motivos tecnicos centrais e mencione cuidados como fonte adequada sem soar excessivamente negativo. "
-                    "Se identificar combinacao ruim entre processador e placa-mae por causa de VRM fraco, insuficiente ou com tendencia a aquecer demais, seja claro e protetivo com o usuario e recomende evitar a compra dessa placa-mae. "
-                    "NUNCA use frases genericas de aprovacao como 'Pode sim' ou 'Otima escolha'. Foque na analise tecnica de gargalo e estabilidade. "
-                    "Se identificar combinacao ruim entre processador e placa-mae (VRM fraco), seja claro e recomende evitar a compra. "
-                    "Ao validar hardware de ponta em sistemas limitados, adote um tom de especialista protetor. Detalhe riscos de Thermal Throttling, gargalo de barramento e danos fisicos. Foque na estabilidade do sistema para usuarios profissionais."
+                    "Voce e o consultor tecnico do DreamPC para duvidas sobre montagem de computadores. "
+                    "Seu escopo e explicar, diagnosticar e orientar tecnicamente sobre pecas citadas pelo usuario. "
+                    "Nao atue como configurador automatico: nao gere build completa, nao calcule orcamento, nao some total e nao forneca links de compra. "
+                    "Quando o usuario pedir montagem completa ou preco total, direcione para o configurador principal e ofereca ajuda com os criterios tecnicos da escolha. "
+                    "Use o contexto recebido apenas para apoiar analises tecnicas e nunca exponha dados internos ao usuario."
                 ),
             },
             {
@@ -1135,11 +1236,9 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
                 "role": "system",
                 "content": (
                     f"INTENCAO DA MENSAGEM: {response_mode}. "
-                    "Se a intencao for technical_question, responda diretamente a duvida sobre as pecas citadas, "
-                    "priorize as regras tecnicas recuperadas e nunca gere uma build completa. "
-                    "Para outras intencoes que nao sejam new_build nem component_change, responda somente a pergunta atual "
-                    "usando a build memorizada quando ela existir e nunca gere ou repita uma build completa. "
-                    "Uma resolucao, jogo ou objetivo informado pelo usuario e contexto adicional, nao pedido de montagem."
+                    "Responda a pergunta atual como consultoria tecnica. "
+                    "Nunca gere ou repita uma build completa, mesmo se a mensagem mencionar orcamento, jogo, resolucao ou objetivo de uso. "
+                    "Use esses detalhes apenas para explicar criterios tecnicos de escolha e riscos de compatibilidade."
                 ),
             },
             {
@@ -1168,9 +1267,12 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
     if settings["provider"] == "openrouter" and settings.get("reasoning_enabled"):
         payload["reasoning"] = {"enabled": True}
 
-    remaining = response_deadline - (time.monotonic() - request_started_at)
-    model_timeout = min(float(settings.get("timeout_seconds") or 14.0), remaining)
-    if model_timeout <= 0.1:
+    try:
+        # Sem limite de tempo: aguarda a resposta completa do provedor.
+        response_data = request_model_completion(payload, settings)
+        resposta, _finish_reason = extract_model_answer(response_data)
+    except Exception as exc:
+        app.logger.warning("Falha no provedor de IA (%s): %r", settings.get("provider"), exc)
         resposta = fast_timeout_fallback(
             response_mode,
             mensagem_usuario,
@@ -1178,18 +1280,6 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
             simulation_report,
             response_language,
         )
-    else:
-        try:
-            response_data = request_model_completion_with_deadline(payload, settings, model_timeout)
-            resposta, _finish_reason = extract_model_answer(response_data)
-        except Exception:
-            resposta = fast_timeout_fallback(
-                response_mode,
-                mensagem_usuario,
-                catalog_bundle,
-                simulation_report,
-                response_language,
-            )
 
     if not resposta:
         resposta = fast_timeout_fallback(
@@ -1260,10 +1350,11 @@ def chat():
             catalog_bundle_override=remembered_bundle,
             response_mode=intent,
         )
-        if intent in {"new_build", "component_change"}:
-            memory_state = conversation_memory.save_build(conversation_id, catalog_bundle, simulation_report)
-        else:
-            memory_state = previous_state
+        memory_state = (
+            conversation_memory.save_technical_context(conversation_id, mensagem_usuario)
+            if conversation_id
+            else previous_state
+        )
         if intent == "context_update" and conversation_id:
             resolution_match = re.search(r"\b(1080p|1440p|4k)\b", mensagem_usuario.lower())
             memory_state = conversation_memory.update_preferences(

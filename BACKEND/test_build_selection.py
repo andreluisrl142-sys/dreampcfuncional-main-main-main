@@ -1,6 +1,6 @@
 import unittest
 
-from app import build_local_fallback_answer, should_use_local_build_answer
+from app import build_local_fallback_answer, gerar_resposta, should_use_local_build_answer
 from connection import _has_price, _rank_candidates
 from simulations import build_simulation_report
 
@@ -181,6 +181,17 @@ class BuildSelectionTests(unittest.TestCase):
         self.assertEqual(build["budget_rules_reason"], "integrated_graphics")
         self.assertIn("Video integrado do processador", answer)
         self.assertNotIn("US$ 0.00", answer)
+
+    def test_chat_new_build_request_stays_as_technical_consultant(self):
+        resposta, _model, _results, _bundle, report, *_rest = gerar_resposta(
+            "monte um pc gamer de 6000 reais",
+            response_mode="new_build",
+        )
+
+        self.assertIn("consultor tecnico", resposta.lower())
+        self.assertIn("configurador principal", resposta.lower())
+        self.assertEqual(report["build_options"], [])
+        self.assertNotIn("PROCESSADOR", resposta)
 
 
 if __name__ == "__main__":

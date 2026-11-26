@@ -14,7 +14,8 @@ def detect_response_language(message):
     english_terms = (
         " how ", " build ", " biuld ", " gaming ", " computer ", " with ", " whit ",
         " dollars ", " dolars ", " usd ", " what ", " which ", " can ", " should ",
-        " my ", " for ", " budget ", " need ", " want ", " please ",
+        " my ", " for ", " budget ", " need ", " want ", " please ", " is ",
+        " enough ", " power ", " supply ",
     )
     portuguese_terms = (
         " como ", " montar ", " monte ", " computador ", " com ", " reais ", " brl ",

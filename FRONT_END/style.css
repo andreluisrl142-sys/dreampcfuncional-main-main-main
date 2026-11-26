@@ -297,15 +297,34 @@ header p {
   padding-left: 22px;
 }
 
-.donation-panel {
-  border-color: rgba(79, 195, 247, 0.38);
-  background: linear-gradient(135deg, rgba(21, 28, 44, 0.98), rgba(19, 44, 68, 0.92));
+.performance-evaluation {
+  border-color: rgba(96, 165, 250, 0.36);
 }
 
-.donation-note {
-  margin: 16px 0 0;
-  color: #e0f2fe !important;
-  font-weight: 700;
+.performance-evaluation p {
+  margin: 0;
+}
+
+.evaluation-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 12px 18px;
+  border-radius: 8px;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  background: linear-gradient(180deg, #4b8cf7, #2563eb);
+  color: #f8fafc;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.evaluation-link:hover {
+  transform: translateY(-1px);
+  border-color: rgba(191, 219, 254, 0.75);
+  box-shadow: 0 16px 34px rgba(37, 99, 235, 0.34);
 }
 
 .about-contact {

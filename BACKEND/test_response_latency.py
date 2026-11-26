@@ -139,6 +139,28 @@ class ResponseLatencyTests(unittest.TestCase):
         amd_fetch.assert_not_called()
         model_request.assert_not_called()
 
+    def test_pcie_storage_question_returns_locally(self):
+        query = "eu posso colocar uma ssd pcie 3 em uma placa 5.0?"
+        with (
+            patch("app.fetch_intel_specifications") as intel_fetch,
+            patch("app.fetch_amd_specifications") as amd_fetch,
+            patch("app.request_model_completion") as model_request,
+        ):
+            started_at = time.monotonic()
+            result = gerar_resposta(query, response_mode=classify_message_intent(query))
+            elapsed = time.monotonic() - started_at
+
+        answer = result[0].lower()
+        self.assertIn("sim", answer)
+        self.assertIn("pcie 3.0", answer)
+        self.assertIn("pcie 5.0", answer)
+        self.assertIn("velocidade", answer)
+        self.assertNotIn("tente enviar", answer)
+        self.assertLess(elapsed, 2.0)
+        intel_fetch.assert_not_called()
+        amd_fetch.assert_not_called()
+        model_request.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

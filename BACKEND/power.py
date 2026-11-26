@@ -4,10 +4,10 @@ import math
 PSU_SIZES = (450, 500, 550, 600, 650, 700, 750, 850, 1000, 1200)
 
 
-def recommended_psu_watts(total_peak_watts, headroom_percent=30):
+def recommended_psu_watts(total_peak_watts, headroom_percent=35):
     """Replica computeRecommendedPSU da pagina principal."""
     total_peak = max(0, float(total_peak_watts or 0))
-    headroom = max(0.15, min(0.5, float(headroom_percent or 30) / 100))
+    headroom = max(0.3, min(0.35, float(headroom_percent or 35) / 100))
     raw = total_peak * (1 + headroom)
 
     if total_peak < 300:
@@ -18,6 +18,8 @@ def recommended_psu_watts(total_peak_watts, headroom_percent=30):
         raw = max(raw, 650)
     else:
         raw = max(raw, 850)
+    if total_peak >= 250:
+        raw = max(raw, 600)
 
     for size in PSU_SIZES:
         if raw <= size:
@@ -64,4 +66,3 @@ def estimate_build_power(cpu, gpu, motherboard=None, ram=None, storage=None, coo
         + power(storage, 8)
         + power(cooler, 6)
     )
-
