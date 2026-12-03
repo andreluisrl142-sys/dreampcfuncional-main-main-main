@@ -64,7 +64,10 @@ ALLOWED_ORIGINS = [
     for origin in (os.getenv("ALLOWED_ORIGINS") or DEFAULT_ALLOWED_ORIGINS).split(",")
     if origin.strip()
 ]
-CORS(app, origins=ALLOWED_ORIGINS)
+# Paginas abertas no proprio computador em qualquer porta (ex.: Live Server
+# do VS Code em 127.0.0.1:5500) tambem podem chamar a API local.
+LOCAL_ORIGIN_PATTERN = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
+CORS(app, origins=[*ALLOWED_ORIGINS, LOCAL_ORIGIN_PATTERN])
 
 
 @app.after_request
@@ -1334,13 +1337,24 @@ def gerar_resposta(mensagem_usuario, memory_context="", catalog_bundle_override=
         resposta, _finish_reason = extract_model_answer(response_data)
     except Exception as exc:
         app.logger.warning("Falha no provedor de IA (%s): %r", settings.get("provider"), exc)
-        resposta = fast_timeout_fallback(
-            response_mode,
-            mensagem_usuario,
-            catalog_bundle,
-            simulation_report,
-            response_language,
-        )
+        if "HTTP 401" in str(exc):
+            # Chave recusada pelo provedor: avisa o motivo real em vez da
+            # mensagem generica, para facilitar o diagnostico.
+            resposta = (
+                f"The {settings.get('provider')} API key was rejected (HTTP 401). "
+                "Create a new key and update it in BACKEND/.env or in the deploy environment variables."
+                if response_language == "en"
+                else f"A chave da API do {settings.get('provider')} foi recusada pelo provedor (HTTP 401). "
+                "Gere uma chave nova e atualize o BACKEND/.env ou as variaveis de ambiente do deploy."
+            )
+        else:
+            resposta = fast_timeout_fallback(
+                response_mode,
+                mensagem_usuario,
+                catalog_bundle,
+                simulation_report,
+                response_language,
+            )
 
     if not resposta:
         resposta = fast_timeout_fallback(

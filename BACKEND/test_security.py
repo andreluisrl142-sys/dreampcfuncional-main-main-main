@@ -90,6 +90,18 @@ class ProductionSettingsTests(unittest.TestCase):
         response = self.client.get("/health", headers={"Origin": "http://origem-teste.invalid"})
         self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
 
+    def test_cors_is_granted_to_local_pages_on_any_port(self):
+        for origin in ("http://127.0.0.1:5500", "http://localhost:8000"):
+            with self.subTest(origin=origin):
+                response = self.client.get("/health", headers={"Origin": origin})
+                self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), origin)
+
+    def test_cors_is_not_granted_to_lookalike_domains(self):
+        for origin in ("http://127.0.0.1.evil.example", "http://localhost.evil.example:5000"):
+            with self.subTest(origin=origin):
+                response = self.client.get("/health", headers={"Origin": origin})
+                self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+
     def test_cors_is_granted_to_official_domain(self):
         response = self.client.get("/health", headers={"Origin": "https://www.mydreampc.com.br"})
         self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "https://www.mydreampc.com.br")

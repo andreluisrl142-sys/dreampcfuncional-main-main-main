@@ -9,7 +9,7 @@ Site para montar e conferir PCs: páginas de peças (processador, placa-mãe, me
 - **IA:** OpenRouter ou Groq, configurados por chave de API
 - **Dados:** catálogo local em SQLite (`BACKEND/catalogo_local.db`) e base de conhecimento em `BACKEND/knowledge/`
 
-## Como rodar (4 comandos)
+## Como rodar
 
 Pré-requisito: [Python 3.10 ou mais novo](https://www.python.org/downloads/) instalado.
 
@@ -40,6 +40,19 @@ Sem chave de API o site abre normalmente; só o chatbot não consegue chamar a I
 | `python tasks.py check` | Compila o código e confere se a chave de API foi preenchida |
 
 Os comandos estão definidos em [`tasks.py`](tasks.py). Usamos Python em vez de Makefile ou scripts `.sh`/`.ps1` para que funcionem iguais no Windows, Linux e macOS.
+
+**E o "construir"?** O projeto não tem etapa de build local: o back-end é Python, que roda direto sem compilar, e o front-end é HTML, CSS e JavaScript puros, sem bundler. A construção para produção é feita pela Vercel a cada push (veja [Publicação automática](#publicação-automática-vercel)).
+
+### Alternativa: subir o servidor sem o `tasks.py`
+
+O `python tasks.py run` faz exatamente isto:
+
+```bash
+cd BACKEND
+python run_chatbot.py
+```
+
+Também funciona `python app.py` dentro de `BACKEND`. No Linux e no macOS, o nome da pasta precisa ser `BACKEND`, em maiúsculas.
 
 ## Variáveis de ambiente
 
