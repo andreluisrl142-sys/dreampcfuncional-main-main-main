@@ -433,6 +433,11 @@ input[type="number"]:focus {
   margin-top: 18px;
 }
 
+/* Resultado do verificador automatico de memoria (DDRcompative.js) */
+#ram-compat-msg[data-status="ok"] { color: #4ade80; }
+#ram-compat-msg[data-status="warn"] { color: #fbbf24; }
+#ram-compat-msg[data-status="error"] { color: #f87171; }
+
 .summary-select {
   margin: 10px 0 8px;
 }

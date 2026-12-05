@@ -87,8 +87,9 @@ O script repete os ataques do relatório e mostra `[OK]` ou `[FALHA]` em cada um
 ### "Compatible" genérico na tela inicial
 
 - **Antes:** a tela só comparava o socket. Ryzen 5 5500 + X570 (AM4) + DDR5 6000 aparecia como "Compatible", mas AM4 não aceita DDR5.
-- **Depois:** a tela também confere o tipo de memória pelo socket da placa (AM4, LGA1151 e LGA1200 usam DDR4; AM5 usa DDR5). Para LGA1700, que tem placas dos dois tipos, ela avisa para conferir o modelo. O texto também diz que a checagem cobre socket e memória, para não parecer validação completa do PC.
-- **Demonstração:** tela inicial, Ryzen 5 5500 + X570 + 32GB DDR5 6000, depois trocar para DDR4 3200.
+- **Depois:** um card novo, "Memory (RAM)", confere o tipo de memória pela plataforma (AM4, LGA1151 e LGA1200 usam DDR4; AM5 usa DDR5). Para LGA1700, que tem placas dos dois tipos, ele avisa para conferir o modelo da placa. O card fica verde, amarelo ou vermelho, e o card de socket passou a dizer só que o socket bate. A regra fica em `FRONT_END/DDRcompative.js` (função `verificarDDR`), testada em `BACKEND/test_ram_compat.py`.
+- **Automático:** os cards de socket e de memória atualizam sozinhos assim que o usuário escolhe a memória, a placa-mãe ou o processador, sem precisar clicar em "Run Compatibility Check". Antes, nada aparecia até o clique.
+- **Demonstração:** tela inicial, Ryzen 5 5500 + X570 + 32GB DDR5 6000 (fica vermelho na hora), depois trocar para 16GB DDR4 3200 (fica verde).
 
 ### Preço sem moeda e total sem a fonte
 

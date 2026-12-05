@@ -57,16 +57,6 @@ function cloneOption(option) {
   return option.cloneNode(true);
 }
 
-// Tipo de memoria aceito por cada socket de placa-mae.
-// LGA1700 tem placas DDR4 e DDR5, por isso aceita os dois e mostra um aviso.
-const RAM_TYPES_BY_SOCKET = {
-  AM4: ["DDR4"],
-  AM5: ["DDR5"],
-  LGA1151: ["DDR4"],
-  LGA1200: ["DDR4"],
-  LGA1700: ["DDR4", "DDR5"]
-};
-
 const PSU_HEADROOM_MIN = 30;
 const PSU_HEADROOM_MAX = 35;
 
@@ -366,6 +356,8 @@ function initPage() {
   const clearBtn = byId("clear-btn");
   const compatibilityMsg = byId("compatibility-msg");
   const compatibilityDetails = byId("compat-details");
+  const ramCompatMsg = byId("ram-compat-msg");
+  const ramCompatDetails = byId("ram-compat-details");
   const gpuCaseMsg = byId("gpu-case-msg");
   const gpuCaseDetails = byId("gpu-case-details");
   const recommendedPsuEl = byId("recommended-psu");
@@ -422,6 +414,37 @@ function initPage() {
     });
   }
 
+  // Socket (CPU x placa-mae) e memoria (RAM x plataforma). Roda sozinho a cada
+  // troca de peca, e tambem pelo botao "Run Compatibility Check".
+  function updateCompatibilityCards(raw = readBreakdown().raw) {
+    const cpuSocket = raw.cpu.socket || "";
+    const moboSocket = raw.mobo.socket || "";
+
+    if (cpuSocket && moboSocket && cpuSocket !== moboSocket) {
+      compatibilityMsg.textContent = "Incompatible";
+      compatibilityDetails.textContent = `CPU socket ${cpuSocket} / motherboard ${moboSocket}`;
+    } else if (cpuSocket && moboSocket) {
+      compatibilityMsg.textContent = "Compatible";
+      compatibilityDetails.textContent = `CPU and motherboard socket match: ${cpuSocket}`;
+    } else {
+      compatibilityMsg.textContent = "Waiting for selection";
+      compatibilityDetails.textContent = "Select a CPU and motherboard to check the socket.";
+    }
+
+    if (ramCompatMsg && typeof verificarDDR === "function") {
+      // Usa o socket da placa; se ela ainda nao foi escolhida, o do processador.
+      const ram = verificarDDR(raw.ram.ramType || "", moboSocket || cpuSocket);
+      ramCompatMsg.textContent = ram.title;
+      ramCompatDetails.textContent = ram.details;
+      ramCompatMsg.dataset.status = ram.status;
+    }
+  }
+
+  [ids.cpu, ids.mobo, ids.ram].forEach((id) => {
+    const select = byId(id);
+    if (select) select.addEventListener("change", () => updateCompatibilityCards());
+  });
+
   function updateAll() {
     const { breakdown, priceList, raw } = readBreakdown();
     const totalPeak = sum(Object.values(breakdown));
@@ -430,30 +453,7 @@ function initPage() {
     recommendedPsuEl.textContent = `${recommendedPSU} W`;
     psuReasonEl.textContent = `Estimated peak load: ${totalPeak} W - automatic headroom ${PSU_HEADROOM_MIN}-${PSU_HEADROOM_MAX}%`;
 
-    const cpuSocket = raw.cpu.socket || "";
-    const moboSocket = raw.mobo.socket || "";
-    const ramType = raw.ram.ramType || "";
-    const ramTypesForBoard = RAM_TYPES_BY_SOCKET[moboSocket] || [];
-
-    if (cpuSocket && moboSocket && cpuSocket !== moboSocket) {
-      compatibilityMsg.textContent = "Incompatible";
-      compatibilityDetails.textContent = `CPU socket ${cpuSocket} / motherboard ${moboSocket}`;
-    } else if (moboSocket && ramType && ramTypesForBoard.length && !ramTypesForBoard.includes(ramType)) {
-      // Ex.: placa AM4 (X570) com memoria DDR5 era marcada como "Compatible".
-      compatibilityMsg.textContent = "Incompatible";
-      compatibilityDetails.textContent = `${moboSocket} motherboards use ${ramTypesForBoard.join(" or ")}, not ${ramType}.`;
-    } else if (cpuSocket && moboSocket) {
-      const ramNote = !ramType
-        ? " Select the RAM to check the memory type too."
-        : ramTypesForBoard.length > 1
-          ? ` ${moboSocket} boards exist in DDR4 and DDR5 versions: confirm that your board model uses ${ramType}.`
-          : ` Memory: ${ramType} OK.`;
-      compatibilityMsg.textContent = "Compatible";
-      compatibilityDetails.textContent = `Socket ${cpuSocket} matches.${ramNote} (Checks socket and memory type only.)`;
-    } else {
-      compatibilityMsg.textContent = "Waiting for selection";
-      compatibilityDetails.textContent = "Select a CPU and motherboard to check the socket.";
-    }
+    updateCompatibilityCards(raw);
 
     const selectedGpuDimensions = inferGpuDimensions(raw.gpu);
     const selectedCaseLimits = getSelectedCaseLimits(raw.casePc);
@@ -518,6 +518,11 @@ function initPage() {
     }
     compatibilityMsg.textContent = "-";
     compatibilityDetails.textContent = "";
+    if (ramCompatMsg) {
+      ramCompatMsg.textContent = "-";
+      ramCompatDetails.textContent = "";
+      delete ramCompatMsg.dataset.status;
+    }
     gpuCaseMsg.textContent = "-";
     gpuCaseDetails.textContent = "";
     recommendedPsuEl.textContent = "-";
